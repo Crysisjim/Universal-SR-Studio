@@ -9,6 +9,7 @@ from pathlib import Path
 from src.core import engine_paths
 from src.core.config_handler import ConfigHandler, format_config_document, read_config_document
 from src.core.otf_custom_degradations import _ALL_CUSTOM_KEYS
+from src.core.otf_fixed import FIXED_OTF_KEY
 from src.core.wizard_advanced import _t
 
 
@@ -142,7 +143,7 @@ def build_recipe(base, *, redux, name, iterations=DEFAULT_ITERATIONS, paired_lq=
                     or key in ("optim_d", "optim_d2", "eco", "adaptive_d", "wavelet_guided", "losses")):
                 del train[key]
         for key in ("network_d", "network_d2", "network_g_teacher", "network_ae",
-                    "loss_phase2", "loss_phase2_ramp", "deg_phase2", "deg_phase2_ramp"):
+                    "loss_phase2", "loss_phase2_ramp", "deg_phase2", "deg_phase2_ramp", FIXED_OTF_KEY):
             config.pop(key, None)
         for key, value in generated["train"].items():
             if key.endswith("_opt") or key in ("losses", "optim_d"):
