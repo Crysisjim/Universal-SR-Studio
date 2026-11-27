@@ -11,24 +11,13 @@ import os
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QListWidget,
-    QListWidgetItem, QPlainTextEdit, QFileDialog, QProgressBar,
+    QPlainTextEdit, QFileDialog, QProgressBar, QMessageBox,
 )
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont, QTextCursor
 
 from qt_ui.i18n import tr
-
-
-
-def _load_any_config(path):
-    """YAML (traiNNer-redux) or TOML (NeoSR) config -> dict."""
-    if str(path).lower().endswith(".toml"):
-        import tomllib
-        with open(path, "rb") as f:
-            return tomllib.load(f) or {}
-    import yaml
-    with open(path, "r", encoding="utf-8") as f:
-        return yaml.safe_load(f) or {}
+from src.core.config_handler import read_config_document
 
 class QueueTab(QWidget):
     _log_sig = Signal(str)
@@ -43,6 +32,8 @@ class QueueTab(QWidget):
         self._user_stopped = False
         self._via_rt = False        # current item runs in the Training tab
         self._rt_connected = False
+        self._dependencies = {}
+        self._completed = set()
         self._log_sig.connect(self._on_runner_log)
         self._fin_sig.connect(self._on_finished)
 
@@ -78,17 +69,24 @@ class QueueTab(QWidget):
         self.log.setMaximumBlockCount(6000); root.addWidget(self.log, 1)
 
     # ── list management ──
+    def can_enqueue_configs(self):
+        return self.btn_start.isEnabled() and self.runner is None
+
+    def enqueue_configs(self, paths):
+        if not self.can_enqueue_configs():
+            return False
+        self.list.addItems([os.fspath(path) for path in paths])
+        return True
+
     def _add(self):
         paths, _ = QFileDialog.getOpenFileNames(self, "Configs", "", tr("Config (*.yml *.yaml *.toml);;Tous (*.*)", "Config (*.yml *.yaml *.toml);;All (*.*)"))
-        for p in paths:
-            self.list.addItem(QListWidgetItem(p))
+        self.enqueue_configs(paths)
 
     def _add_folder(self):
         folder = QFileDialog.getExistingDirectory(self, tr("Dossier de configs", "Configs folder"))
         if folder:
-            for f in sorted(os.listdir(folder)):
-                if f.lower().endswith((".yml", ".yaml", ".toml")):
-                    self.list.addItem(QListWidgetItem(os.path.join(folder, f)))
+            self.enqueue_configs(os.path.join(folder, f) for f in sorted(os.listdir(folder))
+                                 if f.lower().endswith((".yml", ".yaml", ".toml")))
 
     def _remove(self):
         for it in self.list.selectedItems():
@@ -116,13 +114,24 @@ class QueueTab(QWidget):
         return [self.list.item(i).text() for i in range(self.list.count())]
 
     def _start(self):
-        if self.runner is not None or self.list.count() == 0:
+        if not self.can_enqueue_configs() or self.list.count() == 0:
+            return
+        from src.core.training_recipe import check_queue_chains
+        configs = self._configs()
+        warnings, dependencies = check_queue_chains(configs)
+        if warnings:
+            title = tr("Enchaînement invalide", "Invalid training chain")
+            message = "\n".join(warnings)
+            self._append(f"⚠ {title}\n{message}\n")
+            QMessageBox.warning(self, title, message)
             return
         self._running_idx = -1
         self._user_stopped = False
+        self._dependencies = dependencies
+        self._completed.clear()
         # frozen copy + locked editing: removing / moving items during the run shifted the
         # index the queue walks with, so a config could be skipped or run twice
-        self._run_list = self._configs()
+        self._run_list = configs
         self._lock_edit(True)
         self.btn_start.setEnabled(False); self.btn_stop.setEnabled(True)
         self._next()
@@ -134,6 +143,19 @@ class QueueTab(QWidget):
     def _next(self):
         self._running_idx += 1
         configs = getattr(self, "_run_list", None) or self._configs()
+        while self._running_idx < len(configs):
+            dependency = self._dependencies.get(self._running_idx)
+            if dependency is None:
+                break
+            producer, model = dependency
+            if producer in self._completed and model.is_file():
+                break
+            name = os.path.basename(configs[self._running_idx])
+            self._append(tr(
+                f"⚠ {name} ignoré : l’étape précédente a échoué ou son modèle final est introuvable.\n{model}\n",
+                f"⚠ Skipping {name}: the previous stage failed or its final model is missing.\n{model}\n",
+            ))
+            self._running_idx += 1
         if self._running_idx >= len(configs):
             self._append(tr("\n== File d'attente terminée ==\n", "\n== Queue finished ==\n"))
             self.btn_start.setEnabled(True); self.btn_stop.setEnabled(False); self.runner = None
@@ -215,7 +237,7 @@ class QueueTab(QWidget):
         self._hist_id = None
         try:
             from src.core.training_history import record_training_start
-            cfg = _load_any_config(config_path)
+            cfg = read_config_document(config_path)
             ng = cfg.get("network_g", {})
             arch = ng.get("type", "unknown") if isinstance(ng, dict) else (ng if isinstance(ng, str) else "unknown")
             train = cfg.get("train", {}) if isinstance(cfg.get("train"), dict) else {}
@@ -247,6 +269,8 @@ class QueueTab(QWidget):
         self._append(tr(f"\n== Config terminée (code {code}) ==\n", f"\n== Config done (code {code}) ==\n"))
         self.runner = None
         if not getattr(self, "_user_stopped", False):
+            if code == 0:
+                self._completed.add(self._running_idx)
             self._next()
 
     def _run_tab(self):
@@ -268,6 +292,8 @@ class QueueTab(QWidget):
             self._append(tr("== Queue arrêtée ==\n", "== Queue stopped ==\n"))
             self.btn_start.setEnabled(True); self.btn_stop.setEnabled(False); self._lock_edit(False)
             return
+        if code == 0:
+            self._completed.add(self._running_idx)
         self._next()
 
     def _stop(self):

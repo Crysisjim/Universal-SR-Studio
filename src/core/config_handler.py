@@ -237,6 +237,44 @@ _NEOSR_PERCEP_CRIT = {"l1": "l1", "l2": "l2", "mse": "l2", "huber": "huber", "ch
                       "chc_loss": "chc", "charbonnier": "l1"}
 
 
+def read_config_document(path):
+    """Read a training config without flattening its engine-specific options."""
+    if str(path).lower().endswith(".toml"):
+        with open(path, "rb") as f:
+            return tomllib.load(f)
+    with open(path, encoding="utf-8") as f:
+        return yaml.safe_load(f)
+
+
+def format_config_document(config, *, redux):
+    """Serialize with the same section comments as the Config tab."""
+    if redux:
+        class _NullTilde(yaml.Dumper):
+            pass
+        _NullTilde.add_representer(
+            type(None),
+            lambda dumper, _: dumper.represent_scalar("tag:yaml.org,2002:null", "~"),
+        )
+
+        def dump(cfg):
+            return yaml.dump(cfg, Dumper=_NullTilde, sort_keys=False,
+                             allow_unicode=True, default_flow_style=False)
+
+        parse, sections, key = yaml.safe_load, _REDUX_SECTIONS, _yaml_key
+    else:
+        dump, parse, sections, key = toml.dumps, tomllib.loads, _NEOSR_SECTIONS, _toml_key
+
+    plain = dump(config)
+    try:
+        ordered, first_of = _build_section_index(config, sections)
+        sectioned = _inject_section_comments(dump(ordered), first_of, key)
+        if parse(sectioned) == parse(plain):
+            return sectioned
+    except Exception:
+        pass
+    return plain
+
+
 class ConfigHandler:
     def __init__(self):
         self.current_engine = "NeoSR"
@@ -270,12 +308,7 @@ class ConfigHandler:
             detected = self.detect_engine(path)
             self.current_engine = detected
 
-            if path.endswith(".toml"):
-                with open(path, "rb") as f:
-                    data = tomllib.load(f)
-            else:
-                with open(path, "r", encoding="utf-8") as f:
-                    data = yaml.safe_load(f)
+            data = read_config_document(path)
             # Phase losses: train.losses holds every loss of both profiles; split it back
             # into the PSNR profile (main fields) and the GAN profile (Losses panel).
             _lp2 = data.get("loss_phase2") if isinstance(data, dict) else None
@@ -963,6 +996,15 @@ class ConfigHandler:
                 return self._generate_neosr_toml(data, save_path)
         except Exception as e:
             return False, f"Erreur génération : {e}"
+
+    def build_config(self, data):
+        """Build a native config dict without I/O or app-specific phase overlays."""
+        if "Redux" in self.current_engine:
+            config = self._gen_redux(data, None, _return_cfg=True)
+            if isinstance(config, tuple):
+                raise ValueError(config[1])
+            return config
+        return self._generate_neosr_toml(data, None, _return_cfg=True)
 
     def _gen_redux(self, data, save_path, _return_cfg=False):
         """Génération complète pour TraiNNer-Redux (.yml).
@@ -1889,35 +1931,14 @@ class ConfigHandler:
                         config["loss_phase2"] = _lphase
                         config["loss_phase2_ramp"] = safe_num("loss_phase2_ramp", 5000, int)
 
-            class _NullTilde(yaml.Dumper):
-                pass
-            _NullTilde.add_representer(
-                type(None),
-                lambda dumper, _: dumper.represent_scalar("tag:yaml.org,2002:null", "~")
-            )
-
-            def _dump(cfg):
-                return yaml.dump(cfg, Dumper=_NullTilde, sort_keys=False,
-                                 allow_unicode=True, default_flow_style=False)
-
-            plain = _dump(config)
-            # Sectioned (readable) variant — reorder top-level keys + comment headers.
-            # Hard gate: it is used ONLY if it re-parses to the EXACT same dict.
-            final_text = plain
-            try:
-                ordered, first_of = _build_section_index(config, _REDUX_SECTIONS)
-                sectioned = _inject_section_comments(_dump(ordered), first_of, _yaml_key)
-                if yaml.safe_load(sectioned) == config:
-                    final_text = sectioned
-            except Exception:
-                final_text = plain
+            final_text = format_config_document(config, redux=True)
             with open(save_path, "w", encoding="utf-8") as f:
                 f.write(final_text)
             return True, f"Fichier Redux généré : {os.path.basename(save_path)}"
         except Exception as e:
             return False, f"Erreur Redux : {e}"
 
-    def _generate_neosr_toml(self, data, path):
+    def _generate_neosr_toml(self, data, path, _return_cfg=False):
         def safe_num(k, d, t):
             try: return t(float(data.get(k, d)))
             except Exception: return d
@@ -2326,17 +2347,11 @@ class ConfigHandler:
         if not config["path"]["resume_state"]: del config["path"]["resume_state"]
         if not config["path"]["pretrain_network_g"]: del config["path"]["pretrain_network_g"]
 
+        if _return_cfg:
+            return config
+
         try:
-            plain = toml.dumps(config)
-            final_text = plain
-            # Sectioned (readable) variant — gated on an exact re-parse to config.
-            try:
-                ordered, first_of = _build_section_index(config, _NEOSR_SECTIONS)
-                sectioned = _inject_section_comments(toml.dumps(ordered), first_of, _toml_key)
-                if tomllib.loads(sectioned) == tomllib.loads(plain):
-                    final_text = sectioned
-            except Exception:
-                final_text = plain
+            final_text = format_config_document(config, redux=False)
             with open(path, "w", encoding="utf-8") as f:
                 f.write(final_text)
             return True, f"Fichier NeoSR généré : {os.path.basename(path)}"

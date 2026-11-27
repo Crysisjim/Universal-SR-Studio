@@ -10,6 +10,7 @@ import os
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit, QComboBox, QCheckBox,
     QPushButton, QFrame, QScrollArea, QPlainTextEdit, QFileDialog, QMessageBox,
+    QDialog, QDialogButtonBox, QFormLayout, QSpinBox,
 )
 from PySide6.QtGui import QFont
 from PySide6.QtCore import Qt
@@ -72,6 +73,10 @@ class AssistantTab(QWidget):
             "(recommandations adaptées à ton GPU). ↓ Fais défiler pour voir toutes les questions.",
             "Answer the questions, the assistant generates a ready-to-train config "
             "(recommendations adapted to your GPU). ↓ Scroll to see all questions.")))
+        recipe = QPushButton(tr("Recette en 3 étapes…", "Three-stage recipe…"))
+        recipe.setObjectName("ghost")
+        recipe.clicked.connect(self._open_recipe)
+        root.addWidget(recipe, alignment=Qt.AlignLeft)
 
         try:
             from src.core.wizard_advanced import WizardEngine, QuestionType
@@ -137,6 +142,15 @@ class AssistantTab(QWidget):
         self.out.setMaximumHeight(220); root.addWidget(self.out)
         self._cfg = None
         self._cfg_text, self._cfg_ext = None, ".yml"
+
+    def _open_recipe(self):
+        from qt_ui.tabs.queue_tab import QueueTab
+        queue = self.window().findChild(QueueTab)
+        if queue is None:
+            QMessageBox.warning(self, tr("Recette en 3 étapes", "Three-stage recipe"),
+                                tr("La file d’attente est indisponible.", "The queue is unavailable."))
+            return
+        _RecipeDialog(queue, self).exec()
 
     def _question_card(self, q) -> QFrame:
         QT = self.QT
@@ -492,3 +506,133 @@ class AssistantTab(QWidget):
             QMessageBox.information(self, "Assistant", tr(f"Config enregistrée :\n{path}", f"Config saved:\n{path}"))
         except Exception as e:
             QMessageBox.critical(self, tr("Erreur", "Error"), str(e))
+
+
+class _RecipeDialog(QDialog):
+    def __init__(self, queue, parent=None):
+        super().__init__(parent)
+        from src.core.training_recipe import DEFAULT_ITERATIONS
+        self.queue = queue
+        self.base_path = ""
+        self.paired_roots = 0
+        self.setWindowTitle(tr("Recette en 3 étapes", "Three-stage recipe"))
+        self.setMinimumWidth(480)
+
+        layout = QVBoxLayout(self)
+        form = QFormLayout()
+        layout.addLayout(form)
+        self.base_label = QLabel(tr("Aucun fichier sélectionné", "No file selected"))
+        self.base_label.setWordWrap(True)
+        self.base_label.setTextFormat(Qt.PlainText)
+        browse = QPushButton(tr("Choisir une config…", "Choose a config…"))
+        browse.clicked.connect(self._pick_base)
+        form.addRow(browse, self.base_label)
+        self.name = QLineEdit()
+        form.addRow(tr("Nom de l’expérience", "Experiment name"), self.name)
+        self.iterations = []
+        for label, default in zip((
+            tr("S1 · Pixel, léger", "S1 · Pixel, light"),
+            tr("S2 · Structure et perceptuel, moyen", "S2 · Structure and perceptual, medium"),
+            tr("S3 · GAN, complet", "S3 · GAN, full"),
+        ), DEFAULT_ITERATIONS):
+            field = QSpinBox()
+            field.setRange(1, 100_000_000)
+            field.setSingleStep(1000)
+            field.setGroupSeparatorShown(True)
+            field.setValue(default)
+            form.addRow(label, field)
+            self.iterations.append(field)
+
+        self.paired_form = QWidget()
+        paired_layout = QFormLayout(self.paired_form)
+        paired_layout.setContentsMargins(0, 0, 0, 0)
+        note = QLabel(tr("S1 utilise les images LQ de la config de base.",
+                         "S1 uses the base config’s LQ images."))
+        note.setWordWrap(True)
+        paired_layout.addRow(note)
+        self.paired_lq = [QLineEdit(), QLineEdit()]
+        for index, field in enumerate(self.paired_lq, start=2):
+            paired_layout.addRow(tr(f"Dossiers LQ S{index}", f"S{index} LQ folders"),
+                                 self._folder_row(field, paired=True))
+        self.paired_form.hide()
+        layout.addWidget(self.paired_form)
+        self.folder = QLineEdit()
+        form_output = QFormLayout()
+        form_output.addRow(tr("Dossier de sortie", "Output folder"), self._folder_row(self.folder))
+        layout.addLayout(form_output)
+        buttons = QDialogButtonBox(QDialogButtonBox.Cancel)
+        buttons.rejected.connect(self.reject)
+        buttons.button(QDialogButtonBox.Cancel).setText(tr("Annuler", "Cancel"))
+        add = buttons.addButton(tr("Générer et ajouter à la file", "Generate and enqueue"),
+                                QDialogButtonBox.AcceptRole)
+        add.clicked.connect(self._enqueue)
+        layout.addWidget(buttons)
+
+    def _folder_row(self, field, *, paired=False):
+        widget = QWidget()
+        row = QHBoxLayout(widget)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.addWidget(field)
+        browse = QPushButton("…")
+        browse.clicked.connect(lambda: self._pick_folder(field, multiple=paired and self.paired_roots > 1))
+        row.addWidget(browse)
+        return widget
+
+    def _pick_folder(self, field, *, multiple):
+        current = field.text().strip()
+        folder = QFileDialog.getExistingDirectory(self, tr("Choisir un dossier", "Choose a folder"),
+                                                  current.split("|")[-1].strip())
+        if folder:
+            field.setText(f"{current} | {folder}" if current and multiple else folder)
+
+    def _pick_base(self):
+        from src.core.config_handler import read_config_document
+        from src.core.training_recipe import recipe_dataset_mode
+        path, _ = QFileDialog.getOpenFileName(self, tr("Configuration de base", "Base config"), self.base_path,
+                                              "Config (*.yml *.yaml *.toml)")
+        if not path:
+            return
+        redux = not path.lower().endswith(".toml")
+        try:
+            base = read_config_document(path)
+            paired = recipe_dataset_mode(base, redux=redux) == "paired"
+        except Exception as e:
+            QMessageBox.warning(self, self.windowTitle(), str(e))
+            return
+        self.base_path = path
+        self.base_label.setText(os.path.basename(path))
+        self.base_label.setToolTip(path)
+        self.name.setText(str(base.get("name") or os.path.splitext(os.path.basename(path))[0]))
+        gt = base["datasets"]["train"]["dataroot_gt"]
+        self.paired_roots = (len(gt) if redux and isinstance(gt, list) else 1) if paired else 0
+        self.paired_form.setVisible(paired)
+        for field in self.paired_lq:
+            field.clear()
+            field.setPlaceholderText(tr("Séparer les dossiers par |, dans l’ordre des HR",
+                                        "Separate folders with |, in HR order") if self.paired_roots > 1 else "")
+        if not self.folder.text():
+            self.folder.setText(os.path.dirname(path))
+
+    def _enqueue(self):
+        from src.core.config_handler import read_config_document
+        from src.core.training_recipe import build_recipe, save_recipe
+        try:
+            if not self.queue.can_enqueue_configs():
+                raise ValueError(tr("Attends la fin de la file d’attente.", "Wait for the current queue to finish."))
+            folder = self.folder.text().strip()
+            if not self.base_path or not os.path.isdir(folder):
+                raise ValueError(tr("Choisis une config de base et un dossier de sortie existant.",
+                                    "Choose a base config and an existing output folder."))
+            redux = not self.base_path.lower().endswith(".toml")
+            stages = build_recipe(
+                read_config_document(self.base_path), redux=redux, name=self.name.text(),
+                iterations=tuple(field.value() for field in self.iterations),
+                paired_lq=tuple([part.strip() for part in field.text().split("|")]
+                                for field in self.paired_lq) if self.paired_roots else (),
+            )
+            paths = save_recipe(stages, folder, redux=redux)
+            self.queue.enqueue_configs(paths)
+        except Exception as e:
+            QMessageBox.warning(self, self.windowTitle(), str(e))
+            return
+        self.accept()
