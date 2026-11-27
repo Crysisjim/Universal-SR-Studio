@@ -1,6 +1,137 @@
 # Universal SR Studio — Patch notes
 
-🇬🇧 [English](#v260--english) | 🇫🇷 [Français](#v260--français)
+🇬🇧 [English](#v261--english) | 🇫🇷 [Français](#v261--français) · v2.6.0 : [English](#v260--english) | [Français](#v260--français)
+
+---
+
+<a name="v261--english"></a>
+## v2.6.1 — English
+
+*Changes since v2.6.0.* v2.6.1 moves the app to the latest traiNNer-redux engine and its
+new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
+
+### 1. New engine and runtime
+- **traiNNer-redux master** (bb66bb8c, Nov. 2026) instead of the October 2026 pin:
+  rewritten training loop, CUDA graph training (`use_cuda_graph`), compiled losses,
+  faster Windows data loading, non-finite steps skipped on the GPU, FlexAttention
+  HAT / DAT, HAT-X.
+- **PyTorch 2.14.1** (CUDA 12.6 for GTX 900 → RTX 40 / Hopper, CUDA 13.0 for Blackwell
+  RTX 50 / RTX PRO) and **Triton 3.8** for Windows. Old drivers get a clear "update your
+  NVIDIA driver" message (CUDA 11.8 builds are gone).
+- Triton needs the CPython headers, which the portable Python lacks: the installer adds
+  them (bundled in the exe, or the official NuGet `python` package).
+- **All USRS features ported to the new engine**: second discriminator, delayed / automatic
+  GAN start, phase losses and phase degradations, generator auxiliary losses (TFDAT v2),
+  Soft Stop, SpanC multi-scale. Patches now native upstream were dropped.
+- **GTX 10xx (Pascal) fixes** for the new engine: OTF without AMP crashed, compiled losses
+  and the DySample Triton kernel need sm_70+ and now fall back automatically.
+- **MambaIR kernel** (`mamba_ssm`) rebuilt for PyTorch 2.14.
+- Trained models stay compatible: SPAN / SPAN-S / SPAN+ / SPANF3 weights give bit-identical
+  output on the new engine.
+
+### 2. Updating from v2.6.0
+- At startup the app detects an engine / environment installed by v2.6.0 and offers
+  **"Update now"**: it fetches the tested engine, PyTorch and Triton (~2.5 GB). Datasets,
+  experiments and models are kept.
+- Until then, TraiNNer-Redux training is refused with the fix instead of crashing mid-run.
+- **App update check**: new releases are checked on GitHub. Settings → Language & Notif.:
+  on / off, frequency (every start, daily, weekly, monthly), "Check now", "Skip this
+  version".
+
+### 3. New tools
+- **Descale / native resolution** (Tools): getnative-style error curve over a height range
+  for bilinear, bicubic (Catmull-Rom, Mitchell, Hermite, sharp), lanczos and spline kernels,
+  best candidates, and folder descale to the chosen height / kernel.
+- **3-stage recipe assistant**: builds S1 (pixel), S2 (+ structure / perceptual) and S3 (GAN)
+  from your config, each stage starting from the previous one's final model, and adds them
+  to the queue in order. The queue warns when chained stages are out of order or point to
+  a wrong model.
+- **Dataset tools**: shared grain on HQ and LQ (the model keeps the grain instead of
+  removing it), "worst X % pairs" filter for paired datasets (moved to `_rejected` with an
+  undo log, never deleted), EMA vs non-EMA checkpoint comparison.
+- **TensorRT / ONNX Runtime**: static shapes for pixel-unshuffle models, graph optimization
+  level, CUDA graph on static shapes, TensorRT timing and engine caches, FP16 with FP16
+  inputs / outputs, and a warning when an FP16 export outputs black / NaN images.
+
+### 4. Configuration
+- **Config alerts**: effective batch < 32, perceptual weight > 0.05 with GAN, OTF JPEG
+  quality < 40, MS-SSIM in a pure L1 / PSNR phase, light architecture with OTF.
+- The degradation preview uses the config scale (it was always 4x).
+- The ParagonSR family is in the French architecture list too.
+- The "Perceptual FP16" option writes `perceptualloss` (merged upstream).
+
+### 5. Interface
+- Logs and messages translated in the English interface (Quick Upscale, converter, dataset
+  tools, `[Custom Deg]`, `[Loss Phase]`, `[CONFIG]`, engine patches…).
+
+---
+
+<a name="v261--français"></a>
+## v2.6.1 — Français
+
+*Changements depuis la v2.6.0.* La v2.6.1 passe l'app sur le dernier moteur traiNNer-redux
+et son nouvel environnement (PyTorch 2.14, Triton), et ajoute des outils dataset, recette
+et export.
+
+### 1. Nouveau moteur et environnement
+- **traiNNer-redux master** (bb66bb8c, nov. 2026) au lieu de l'épingle d'octobre 2026 :
+  boucle d'entraînement réécrite, entraînement en CUDA graph (`use_cuda_graph`), pertes
+  compilées, chargement des données plus rapide sous Windows, pas non finis sautés sur le
+  GPU, FlexAttention HAT / DAT, HAT-X.
+- **PyTorch 2.14.1** (CUDA 12.6 pour GTX 900 → RTX 40 / Hopper, CUDA 13.0 pour Blackwell
+  RTX 50 / RTX PRO) et **Triton 3.8** pour Windows. Les vieux drivers reçoivent un message
+  clair « mettez à jour le driver NVIDIA » (plus de build CUDA 11.8).
+- Triton a besoin des en-têtes CPython, absents du Python portable : l'installeur les ajoute
+  (embarqués dans l'exe, ou paquet NuGet officiel `python`).
+- **Toutes les fonctions USRS portées sur le nouveau moteur** : second discriminateur,
+  démarrage du GAN différé / automatique, pertes et dégradations par phase, pertes
+  auxiliaires du générateur (TFDAT v2), Soft Stop, multi-échelle SpanC. Les patchs devenus
+  natifs upstream ont été retirés.
+- **Correctifs GTX 10xx (Pascal)** pour le nouveau moteur : l'OTF sans AMP plantait ; les
+  pertes compilées et le noyau Triton DySample demandent sm_70+ et se désactivent
+  automatiquement.
+- **Kernel MambaIR** (`mamba_ssm`) recompilé pour PyTorch 2.14.
+- Les modèles entraînés restent compatibles : les poids SPAN / SPAN-S / SPAN+ / SPANF3
+  donnent une sortie identique au bit près sur le nouveau moteur.
+
+### 2. Mise à jour depuis la v2.6.0
+- Au démarrage, l'app détecte un moteur / environnement installé par la v2.6.0 et propose
+  **« Mettre à jour maintenant »** : moteur testé, PyTorch et Triton (~2,5 Go). Datasets,
+  expériences et modèles sont conservés.
+- En attendant, un entraînement TraiNNer-Redux est refusé avec la marche à suivre, au lieu
+  de planter en cours de route.
+- **Vérification des mises à jour de l'app** sur GitHub. Réglages → Langue & Notif. :
+  activée ou non, fréquence (chaque démarrage, jour, semaine, mois), « Vérifier
+  maintenant », « Ignorer cette version ».
+
+### 3. Nouveaux outils
+- **Descale / résolution native** (Outils) : courbe d'erreur façon getnative sur une plage de
+  hauteurs pour les noyaux bilinear, bicubic (Catmull-Rom, Mitchell, Hermite, sharp),
+  lanczos et spline, meilleurs candidats, descale d'un dossier à la hauteur / au noyau
+  choisis.
+- **Assistant recette 3 étapes** : génère S1 (pixel), S2 (+ structure / perceptuelle) et
+  S3 (GAN) depuis ta config, chaque étape partant du modèle final de la précédente, et les
+  ajoute dans l'ordre à la file. La file prévient si des étapes chaînées sont dans le
+  désordre ou pointent vers un mauvais modèle.
+- **Outils dataset** : grain partagé HQ et LQ (le modèle garde le grain au lieu de
+  l'effacer), filtre des « X % pires paires » pour les datasets appariés (déplacées vers
+  `_rejected` avec journal d'annulation, jamais supprimées), comparaison des checkpoints EMA
+  / non-EMA.
+- **TensorRT / ONNX Runtime** : formes statiques pour les modèles à pixel-unshuffle, niveau
+  d'optimisation du graphe, CUDA graph en formes statiques, caches TensorRT (timing et
+  moteurs), FP16 avec entrées / sorties FP16, et alerte quand un export FP16 sort des images
+  noires / NaN.
+
+### 4. Configuration
+- **Alertes de config** : batch effectif < 32, perceptuelle > 0,05 avec GAN, qualité JPEG
+  OTF < 40, MS-SSIM en phase L1 / PSNR pure, archi légère en OTF.
+- L'aperçu des dégradations utilise le scale de la config (il était toujours en 4x).
+- La famille ParagonSR apparaît aussi dans la liste française des archis.
+- L'option « Perceptual FP16 » écrit `perceptualloss` (fusionnée upstream).
+
+### 5. Interface
+- Logs et messages traduits dans l'interface anglaise (Quick Upscale, convertisseur, outils
+  dataset, `[Custom Deg]`, `[Loss Phase]`, `[CONFIG]`, patchs moteur…).
 
 ---
 
