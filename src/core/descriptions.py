@@ -1914,6 +1914,15 @@ def _wiresr_available() -> bool:
     return _pending_arch_available("wiresr_arch.py")
 
 
+# v2.5.6: ParagonSR (Phhofm)
+_PARAGONSR_ARCHS = [
+    "paragonsr_nano", "paragonsr_tiny", "paragonsr_xs",
+    "paragonsr_s", "paragonsr_m", "paragonsr_l", "paragonsr_xl", "paragonsr_anime",
+    "paragonsr2_realtime", "paragonsr2_stream", "paragonsr2_photo",
+    "paragonsr2_pro", "paragonsr2_ultimate", "paragonsr2_ultimate_v2",
+]
+
+
 REDUX_ARCH_FAMILIES = {
     # Catégorisation basée sur bench Redux 2026-05-19 (GTX 1080 Ti, scale=1)
     "✨ Recommandé": ["span_s", "artcnn_r16f96", "lkfmixer_t", "swinir_s", "seemore_t", "compact", "realplksr", "omnisr"],
@@ -1958,11 +1967,7 @@ REDUX_ARCH_FAMILIES = {
         "spanpp",     # SpanC / SpanPP — IGConv multi-scale (SpanC = nom registre, spanpp = nom UI)
         "gfisrv2",
         "figsr",
-        # v2.5.6: ParagonSR (Phhofm)
-        "paragonsr_nano", "paragonsr_tiny", "paragonsr_xs",
-        "paragonsr_s", "paragonsr_m", "paragonsr_l", "paragonsr_xl", "paragonsr_anime",
-        "paragonsr2_realtime", "paragonsr2_stream", "paragonsr2_photo",
-        "paragonsr2_pro", "paragonsr2_ultimate", "paragonsr2_ultimate_v2",
+        *_PARAGONSR_ARCHS,
         # branche expérimentale : ports Mamba (csguoh/MambaIR), scan pur-PyTorch (pas de compil CUDA, plus lent que le kernel officiel)
         "mambair", "mambairv2",
         # v2.6 : traiNNer-redux master (Phhofm) — HEART = transformer type HAT-iLN (lourd),
@@ -1984,6 +1989,7 @@ REDUX_ARCH_FAMILIES = {
         # lourd : chemins rapides BF16/Triton absents sur Pascal (1080 Ti)
         "dual_light", "dual_xs", "dual_s", "dual_m", "dual_l", "dual_xl",
     ],
+    "🏆 ParagonSR (Phhofm)": _PARAGONSR_ARCHS,
 }
 
 # English-label versions of the family dicts (same arch lists, translated keys)
@@ -2006,12 +2012,7 @@ REDUX_ARCH_FAMILIES_EN = {
     "🗎 Document Restoration": REDUX_ARCH_FAMILIES["🗎 Restauration Document"],
     "🧪 Experimental / Heavy": REDUX_ARCH_FAMILIES["🧪 Expérimental / Lourd"],
     "🆕 New / Community": REDUX_ARCH_FAMILIES["🆕 Nouveaux / Communauté"],  # includes spanf + spanpp(=SpanC)
-    "🏆 ParagonSR (Phhofm)": [
-        "paragonsr_nano", "paragonsr_tiny", "paragonsr_xs",
-        "paragonsr_s", "paragonsr_m", "paragonsr_l", "paragonsr_xl", "paragonsr_anime",
-        "paragonsr2_realtime", "paragonsr2_stream", "paragonsr2_photo",
-        "paragonsr2_pro", "paragonsr2_ultimate", "paragonsr2_ultimate_v2",
-    ],
+    "🏆 ParagonSR (Phhofm)": REDUX_ARCH_FAMILIES["🏆 ParagonSR (Phhofm)"],
 }
 
 

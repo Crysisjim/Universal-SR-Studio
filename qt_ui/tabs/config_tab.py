@@ -411,6 +411,12 @@ class ConfigTab(QWidget):
         self.prog_vram.setTextVisible(False); self.prog_vram.setFixedHeight(10)
         vl.addWidget(self.prog_vram)
         rl.addWidget(vbox)
+        self.lbl_config_alerts = QLabel()
+        self.lbl_config_alerts.setTextFormat(Qt.PlainText)
+        self.lbl_config_alerts.setWordWrap(True)
+        self.lbl_config_alerts.setStyleSheet("color:#e67e22; font-weight:bold; padding:4px; background:rgba(230,126,34,0.12); border-radius:4px;")
+        self.lbl_config_alerts.hide()
+        rl.addWidget(self.lbl_config_alerts)
         rl.addWidget(self.stack, 1)
         root.addWidget(right, 1)
 
@@ -660,6 +666,7 @@ class ConfigTab(QWidget):
             row2.addWidget(lbl); row2.addSpacing(2); row2.addWidget(field); row2.addSpacing(gap)
 
         gs = QLineEdit("0"); gs.setFixedWidth(70); self.fields["gan_start_iter"] = gs
+        gs.textChanged.connect(self._schedule_vram)
         _pair2(tr("Début GAN (iter) :", "GAN start (iter):"), gs, tr(
             "Itération à laquelle le GAN démarre.\n"
             "Avant : le générateur apprend seulement avec ses autres losses (pas de loss GAN, "
@@ -674,6 +681,7 @@ class ConfigTab(QWidget):
             "- 30000 to 100000: recommended when training from scratch.\n"
             "In Auto mode: latest start (0 = no limit)."))
         ga = QCheckBox(tr("Auto (plateau PSNR)", "Auto (PSNR plateau)")); self.fields["gan_auto_start"] = ga
+        ga.toggled.connect(self._schedule_vram)
         ga.setToolTip(tr(
             "Démarre le GAN tout seul quand le PSNR de validation ne monte plus.\n"
             "Nécessite la validation avec la métrique PSNR. Sans elle, le GAN démarre à "
@@ -1003,6 +1011,7 @@ class ConfigTab(QWidget):
         self.fields["batch_size"].valueChangedF.connect(self._schedule_vram)
         g.addWidget(self.fields["batch_size"], 0, 0)
         self.fields["accumulate"] = _SliderBox("Accumulate", 1, 32, 1, 1)
+        self.fields["accumulate"].valueChangedF.connect(self._schedule_vram)
         g.addWidget(self.fields["accumulate"], 0, 1)
         self.fields["patch_size"] = _SliderBox("Patch Size", 32, 512, 8, 64)
         self.fields["patch_size"].valueChangedF.connect(self._schedule_vram)
@@ -1124,6 +1133,7 @@ class ConfigTab(QWidget):
         _add(chk)
         _add(QLabel("Weight:"))
         e = QLineEdit(str(weight)); e.setFixedWidth(48); self.fields[f"weight_{key}"] = e
+        e.textChanged.connect(self._schedule_vram)
         _add(e)
         for ex in extras:
             kind = ex[0]
@@ -1132,6 +1142,8 @@ class ConfigTab(QWidget):
                 if lab:
                     _add(QLabel(lab + ":"))
                 cb = QComboBox(); cb.addItems(choices); cb.setCurrentText(dflt); cb.setFixedWidth(118)
+                if k == "pixel_criterion":
+                    cb.currentTextChanged.connect(self._schedule_vram)
                 self.fields[k] = cb; _add(cb)
             elif kind == "entry":
                 _, k, lab, dflt, w = ex
@@ -1219,6 +1231,7 @@ class ConfigTab(QWidget):
         row.addWidget(self.lphase_combo)
         row.addWidget(QLabel(tr("Transition (it) :", "Transition (it):")))
         self.lphase_ramp = QLineEdit("5000"); self.lphase_ramp.setFixedWidth(70)
+        self.lphase_ramp.textChanged.connect(self._schedule_vram)
         self.lphase_ramp.setToolTip(tr(
             "Itérations de la rampe des poids PSNR → GAN après le démarrage du GAN "
             "(0 = bascule immédiate ; une rampe courte évite d'ajouter un 2e choc à celui du "
@@ -1515,6 +1528,10 @@ class ConfigTab(QWidget):
         try:
             from qt_ui.tabs.degradations import DegradationsTab
             self.deg_tab = DegradationsTab(self.settings)
+            scale = self.fields["scale"]
+            self.deg_tab.scale.setText(scale.currentText())
+            scale.currentTextChanged.connect(self.deg_tab.scale.setText)
+            self.deg_tab.jpeg_ranges_changed.connect(self._schedule_vram)
             return self.deg_tab
         except Exception as e:
             return self._placeholder(tr("Dégradations", "Degradations"), tr(f"(indisponible : {e})", f"(unavailable: {e})"))
@@ -2804,6 +2821,90 @@ class ConfigTab(QWidget):
     def _schedule_vram(self, *_):
         self._vram_timer.start()
 
+    @staticmethod
+    def _config_alerts(data: dict) -> list[str]:
+        """Evaluate the flat config fields and phase profiles without reading widgets."""
+        def enabled(config, key, default=False):
+            return str(config.get(key, default)).lower() in ("true", "1", "yes", "on")
+
+        def number(config, key, default):
+            try:
+                value = float(config.get(key, default))
+                return value if math.isfinite(value) else default
+            except (TypeError, ValueError):
+                return default
+
+        is_redux = "redux" in data.get("engine", "TraiNNer-Redux").lower()
+        unsupported_losses = _ROW_LOCK_NEOSR if is_redux else _ROW_LOCK_REDUX
+
+        def loss_weight(config, key):
+            if key in unsupported_losses or not enabled(config, key, key == "loss_pixel"):
+                return 0.0
+            return number(config, f"weight_{key}", 1.0)
+
+        alerts = []
+        batch = int(number(data, "batch_size", 4))
+        accum = int(number(data, "accumulate", number(data, "accum_iter", 1)))
+        if batch * accum < 32:
+            alerts.append(tr(
+                f"Batch effectif de {batch * accum} (< 32). Les gradients sont plus bruités. Augmentez accum_iter.",
+                f"Effective batch of {batch * accum} (< 32). Gradients are noisier. Raise accum_iter."))
+
+        use_gan = enabled(data, "use_gan")
+        gan_loss_active = use_gan and (number(data, "dyn_gan_weight", 0.05) > 0 or (
+            is_redux and enabled(data, "use_disc2") and number(data, "gan_weight_d2", 0.05) > 0))
+        delayed_gan = is_redux and (enabled(data, "gan_auto_start") or number(data, "gan_start_iter", 0) > 0)
+        gan_profiles = (data,)
+        if is_redux and data.get("loss_phase2_data"):
+            gan_profile = {**data, **data["loss_phase2_data"]}
+            gan_profiles = (data, gan_profile) if number(data, "loss_phase2_ramp", 5000) > 0 else (gan_profile,)
+        perceptual = ("loss_percep", "loss_percep_anime", "loss_percep_fp16")
+        if gan_loss_active and any(loss_weight(p, key) > 0.05 for p in gan_profiles for key in perceptual):
+            alerts.append(tr(
+                "Poids Perceptual > 0,05 avec GAN. Risque d’artefacts et de suraccentuation.",
+                "Perceptual weight > 0.05 with GAN. Risk of artifacts and over-sharpening."))
+
+        is_otf = data.get("dataset_mode") in ("otf", "realesrgandataset")
+        if is_otf:
+            from src.core.otf_preview import _parse_range
+
+            deg_profiles = (data,)
+            if is_redux and use_gan and data.get("deg_phase2_data"):
+                deg_profiles = (data, {**data, **data["deg_phase2_data"]})
+            jpeg_min = 100.0
+            for profile in deg_profiles:
+                for key in ("jpeg_range", "jpeg_range2"):
+                    try:
+                        jpeg_min = min(jpeg_min, *_parse_range(profile.get(key), (100.0, 100.0)))
+                    except (TypeError, ValueError):
+                        continue
+            if jpeg_min < 40:
+                alerts.append(tr(
+                    "Qualité JPEG OTF < 40. Les blocs marqués poussent le modèle à inventer des détails.",
+                    "OTF JPEG quality < 40. Heavy blocking teaches the model to hallucinate details."))
+
+        if (not gan_loss_active or delayed_gan) and loss_weight(data, "loss_mssim") > 0:
+            pixel_loss = str(data.get("pixel_criterion", "L1Loss")).lower()
+            other_loss_active = any(
+                loss_weight(data, key) > 0 for key in data
+                if key.startswith("loss_") and key not in ("loss_pixel", "loss_mssim")
+                and not key.startswith("loss_phase2_"))
+            if (pixel_loss in ("l1loss", "charbonnierloss", "mseloss")
+                    and loss_weight(data, "loss_pixel") > 0 and not other_loss_active):
+                alerts.append(tr(
+                    "MS-SSIM en phase L1 / PSNR. Elle ralentit la convergence pour peu de gain.",
+                    "MS-SSIM in the L1 / PSNR phase. It slows convergence with little benefit."))
+
+        if is_otf:
+            from src.core.descriptions import NEOSR_ARCH_FAMILIES, REDUX_ARCH_FAMILIES
+
+            families = REDUX_ARCH_FAMILIES if is_redux else NEOSR_ARCH_FAMILIES
+            if data.get("arch") in families["🚀 Léger / Rapide"]:
+                alerts.append(tr(
+                    "Architecture légère en OTF. Sa capacité peut être insuffisante pour les dégradations fortes.",
+                    "Lightweight architecture with OTF. It may lack capacity for heavy degradations."))
+        return alerts
+
     def _values(self) -> dict:
         out = {}
         for key, w in self.fields.items():
@@ -2823,6 +2924,10 @@ class ConfigTab(QWidget):
         # directement ; on la déclenche ici pour que l'avertissement SpectralDiscriminator
         # patch_size/crop reste à jour en live pendant l'édition.
         self._check_disc_pair_warning()
+        data = self._data()
+        alerts = self._config_alerts(data)
+        self.lbl_config_alerts.setText("\n".join(f"⚠️ {alert}" for alert in alerts))
+        self.lbl_config_alerts.setVisible(bool(alerts))
         vals = self._values()
         arch = self.arch_combo.currentText() or "omnisr"
         is_gan = self.fields["use_gan"].isChecked() if "use_gan" in self.fields else False
@@ -2835,12 +2940,11 @@ class ConfigTab(QWidget):
             if "Redux" in self._engine():
                 from src.core.config_handler import ConfigHandler
                 ch = ConfigHandler(); ch.set_engine("TraiNNer-Redux")
-                _dd = self._data()
-                cfg = ch._gen_redux(_dd, None, _return_cfg=True)
-                _lp2 = _dd.get("loss_phase2_data")
+                cfg = ch._gen_redux(data, None, _return_cfg=True)
+                _lp2 = data.get("loss_phase2_data")
                 if isinstance(cfg, dict) and isinstance(_lp2, dict):
                     # phase losses: the losses of both profiles are loaded from the start
-                    _d2 = dict(_dd); _d2.update(_lp2)
+                    _d2 = dict(data); _d2.update(_lp2)
                     _cfg2 = ch._gen_redux(_d2, None, _return_cfg=True)
                     if isinstance(_cfg2, dict):
                         _ls = cfg["train"]["losses"]
