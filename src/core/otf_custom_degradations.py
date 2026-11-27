@@ -119,16 +119,26 @@ def apply_halation(tensor: torch.Tensor, strength: float) -> torch.Tensor:
     return (tensor + glow * strength).clamp(0.0, 1.0)
 
 
-def apply_salt_pepper(tensor: torch.Tensor, amount: float) -> torch.Tensor:
+def _fixed_pattern(tensor, shape):
+    """Map pixel coordinates to repeatable values strictly between zero and one."""
+    index = torch.arange(shape[1] * shape[2] * shape[3], dtype=torch.int64, device=tensor.device)
+    for _ in range(2):
+        index = ((index ^ (index >> 16)) * 0x45d9f3b) & 0x7fffffff
+    index = (index ^ (index >> 16)) & 0x7fffff
+    return ((index.float() + 0.5) / 0x800000).reshape(1, *shape[1:]).expand(shape)
+
+
+def apply_salt_pepper(tensor: torch.Tensor, amount: float, *, fixed=False) -> torch.Tensor:
     """Random black and white pixels (salt & pepper noise)."""
     B, C, H, W = tensor.shape
-    mask = torch.rand(B, 1, H, W, device=tensor.device, dtype=tensor.dtype)
+    shape = (B, 1, H, W)
+    mask = _fixed_pattern(tensor, shape) if fixed else torch.rand(*shape, device=tensor.device, dtype=tensor.dtype)
     salt   = (mask < amount * 0.5).expand(-1, C, -1, -1).float()
     pepper = (mask > 1.0 - amount * 0.5).expand(-1, C, -1, -1).float()
     return (tensor * (1.0 - salt - pepper) + salt).clamp(0.0, 1.0)
 
 
-def apply_vhs(tensor: torch.Tensor, strength: float) -> torch.Tensor:
+def apply_vhs(tensor: torch.Tensor, strength: float, *, fixed=False) -> torch.Tensor:
     """VHS/analog artifacts: chroma color bleeding + horizontal scanline dropout."""
     B, C, H, W = tensor.shape
     shift = max(1, int(W * 0.015 * strength))
@@ -136,8 +146,9 @@ def apply_vhs(tensor: torch.Tensor, strength: float) -> torch.Tensor:
     result[:, 1] = torch.roll(tensor[:, 1], shift,     dims=2)
     result[:, 2] = torch.roll(tensor[:, 2], shift * 2, dims=2)
     dropout_prob = strength * 0.25
-    line_mask = (torch.rand(B, 1, H, 1, device=tensor.device, dtype=tensor.dtype)
-                 > (1.0 - dropout_prob)).float()
+    shape = (B, 1, H, 1)
+    pattern = _fixed_pattern(tensor, shape) if fixed else torch.rand(*shape, device=tensor.device, dtype=tensor.dtype)
+    line_mask = (pattern > (1.0 - dropout_prob)).float()
     return (result * (1.0 - line_mask * 0.6)).clamp(0.0, 1.0)
 
 
@@ -185,18 +196,19 @@ def apply_interlace_blend(tensor: torch.Tensor, strength: float, shift=None) -> 
     return (tensor * (1.0 - strength * 0.4) + shifted * strength * 0.4).clamp(0.0, 1.0)
 
 
-def apply_film_grain(tensor: torch.Tensor, strength: float, grain_size: int = 1) -> torch.Tensor:
+def apply_film_grain(tensor: torch.Tensor, strength: float, grain_size: int = 1, *, fixed=False) -> torch.Tensor:
     """Luminance-dependent structured film grain (peaks at midtones, low in shadows/highlights)."""
     B, C, H, W = tensor.shape
     luma = (0.299 * tensor[:, 0:1] + 0.587 * tensor[:, 1:2] + 0.114 * tensor[:, 2:3])
     grain_weight = 1.0 - (2.0 * luma - 1.0) ** 2
     gs = max(1, int(grain_size))
-    if gs > 1:
-        nh, nw = max(1, H // gs), max(1, W // gs)
-        noise_s = torch.randn(B, C, nh, nw, device=tensor.device, dtype=tensor.dtype)
-        noise = F.interpolate(noise_s, size=(H, W), mode="bilinear", align_corners=False)
+    shape = (B, C, max(1, H // gs), max(1, W // gs))
+    if fixed:
+        noise = (torch.erfinv(_fixed_pattern(tensor, shape) * 2 - 1) * (2 ** 0.5)).to(tensor.dtype)
     else:
-        noise = torch.randn(B, C, H, W, device=tensor.device, dtype=tensor.dtype)
+        noise = torch.randn(*shape, device=tensor.device, dtype=tensor.dtype)
+    if gs > 1:
+        noise = F.interpolate(noise, size=(H, W), mode="bilinear", align_corners=False)
     return (tensor + noise * grain_weight * strength).clamp(0.0, 1.0)
 
 
@@ -540,11 +552,11 @@ def custom_degrade(lq_tensor: torch.Tensor, opt: dict) -> torch.Tensor:
 
     if _enabled("salt_pepper_prob"):
         lo, hi = _rng("salt_pepper_amount_range", [0.001, 0.05])
-        lq_tensor = apply_salt_pepper(lq_tensor, _uniform(lo, hi))
+        lq_tensor = apply_salt_pepper(lq_tensor, _uniform(lo, hi), fixed=fixed)
 
     if _enabled("vhs_prob"):
         lo, hi = _rng("vhs_strength_range", [0.1, 0.5])
-        lq_tensor = apply_vhs(lq_tensor, _uniform(lo, hi))
+        lq_tensor = apply_vhs(lq_tensor, _uniform(lo, hi), fixed=fixed)
 
     # ── Custom 2 ──────────────────────────────────────────────────────────────
     if _enabled("aliasing_prob"):
@@ -567,7 +579,7 @@ def custom_degrade(lq_tensor: torch.Tensor, opt: dict) -> torch.Tensor:
         lo, hi = _rng("film_grain_strength_range", [0.03, 0.12])
         gs_lo, gs_hi = _rng("film_grain_size_range", [1, 2])
         lq_tensor = apply_film_grain(lq_tensor, _uniform(lo, hi),
-                                     _randint(int(gs_lo), max(int(gs_lo), int(gs_hi))))
+                                     _randint(int(gs_lo), max(int(gs_lo), int(gs_hi))), fixed=fixed)
 
     if _enabled("oversharp_prob"):
         lo, hi = _rng("oversharp_strength_range", [0.5, 2.0])
@@ -685,13 +697,13 @@ def custom_degrade(lq_tensor: torch.Tensor, opt: dict) -> torch.Tensor:
     if _enabled("coupled_vintage_prob"):
         # Vintage cluster: VHS + banding + film_grain fire together
         lo_v, hi_v = _rng("vhs_strength_range", [0.1, 0.5])
-        lq_tensor = apply_vhs(lq_tensor, _uniform(lo_v, hi_v))
+        lq_tensor = apply_vhs(lq_tensor, _uniform(lo_v, hi_v), fixed=fixed)
         lo_b, hi_b = _rng("banding_levels_range", [16, 64])
         lq_tensor = apply_banding(lq_tensor, _randint(int(lo_b), int(hi_b)))
         lo_fg, hi_fg = _rng("film_grain_strength_range", [0.03, 0.12])
         gs_lo, gs_hi = _rng("film_grain_size_range", [1, 2])
         lq_tensor = apply_film_grain(lq_tensor, _uniform(lo_fg, hi_fg),
-                                     _randint(int(gs_lo), max(int(gs_lo), int(gs_hi))))
+                                     _randint(int(gs_lo), max(int(gs_lo), int(gs_hi))), fixed=fixed)
 
     return lq_tensor
 '''

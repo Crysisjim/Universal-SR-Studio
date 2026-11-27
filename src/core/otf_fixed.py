@@ -1,13 +1,14 @@
 """Map Studio's fixed OTF controls to the engines' native degradation options."""
-from math import inf, isfinite, nextafter
+from math import inf, isfinite, nextafter, pi
 
 from src.core.otf_custom_degradations import _ALL_CUSTOM_KEYS
 
 
 KERNEL_TYPES = ("iso", "aniso", "generalized_iso", "generalized_aniso", "plateau_iso", "plateau_aniso")
 RESIZE_MODES = ("bilinear", "bicubic", "nearest-exact", "lanczos", "area")
-NEOSR_RESIZE_MODES = ("area", "bilinear", "bicubic")
-NEOSR_KERNEL_SIZES = tuple(range(7, 22, 2))
+FIXED_OTF_KEY = "otf_fixed"
+FIXED_OTF_SIDECAR = "_usr_studio_fixed_otf.json"
+FIXED_OTF_ENV = "USRS_FIXED_OTF_PROFILE"
 
 # Includes the inputs of the two coupled effects even when their individual gates are off.
 CUSTOM_VALUES = {
@@ -85,9 +86,6 @@ def fixed_otf_options(data, *, redux):
         model["blur_prob2" if redux and suffix else blur_key] = float(blur_on)
         kernel_type = _choice(data, key("kernel_type"), KERNEL_TYPES)
         sigma = max(0.01, _value(data, key("blur_sigma"), STAGE_VALUES[key("blur_sigma")]))
-        if not redux and not suffix and not blur_on:
-            # NeoSR always filters stage 1. This Gaussian samples as a unit impulse.
-            kernel_type, sigma = "iso", 0.01
         size = _kernel_size(data, key("blur_kernel_size"))
         kernels.update({
             key("kernel_list"): [kernel_type], key("kernel_prob"): [1.0],
@@ -117,8 +115,8 @@ def fixed_otf_options(data, *, redux):
         jpeg_on = _on(data, key("jpeg_prob"))
         quality = max(1, min(99, _value(data, key("jpeg_range"), STAGE_VALUES[key("jpeg_range")])))
         model[key("jpeg_prob")] = float(jpeg_on)
-        # DiffJPEG has a zero divisor at 100. Stock NeoSR always executes JPEG.
-        model[key("jpeg_range")] = _pair(99 if not redux and not jpeg_on else quality)
+        # DiffJPEG has a zero divisor at 100.
+        model[key("jpeg_range")] = _pair(quality)
 
     for suffix in ("", "2", "3"):
         mode = _choice(data, "resize_mode" + suffix, RESIZE_MODES, default="bicubic")
@@ -140,3 +138,66 @@ def fixed_otf_options(data, *, redux):
     else:
         custom = {}
     return model, kernels, custom
+
+
+def fixed_otf_profile(data, *, redux, options=None):
+    """Exact settings consumed by the engine patch and the preview."""
+    model, kernels, custom = options if options is not None else fixed_otf_options(data, redux=redux)
+    profile = {
+        "engine": "redux" if redux else "neosr",
+        "final": {
+            "mode": model["resize_mode_list3"][0],
+            "sinc": bool(kernels["final_sinc_prob"]),
+            "size": _kernel_size(data, "final_kernel_range"),
+            "omega_c": 2 * pi / 3,
+            "jpeg_before_resize": False,
+        },
+        "custom": custom,
+    }
+    for number, suffix, blur in ((1, "", "blur_prob"), (2, "2", "blur_prob2" if redux else "second_blur_prob")):
+        profile[f"stage{number}"] = {
+            "blur": bool(model[blur]),
+            "kernel": kernels["kernel_list" + suffix][0],
+            "size": kernels["blur_kernel_size" + suffix],
+            "sigma": kernels["blur_sigma" + suffix][0],
+            "resize": _on(data, "resize_prob" + suffix),
+            "factor": max(0.1, _value(data, "resize_range" + suffix, STAGE_VALUES["resize_range" + suffix])),
+            "mode": model["resize_mode_list" + suffix][0],
+            "noise": _on(data, "noise_on" + suffix),
+            "noise_type": _choice(data, "noise_type" + suffix, ("gaussian", "poisson")),
+            "strength": max(0.0, _value(data, "noise_strength" + suffix, STAGE_VALUES["noise_strength" + suffix])),
+            "gray": _on(data, "gray_noise_prob" + suffix),
+            "jpeg": bool(model["jpeg_prob" + suffix]),
+            "quality": model["jpeg_range" + suffix][0],
+        }
+    if redux:
+        profile.update(usm=bool(model["lq_usm"]), usm_radius=model["lq_usm_radius_range"][0],
+                       thicklines=bool(model["thicklines_prob"]))
+    return profile
+
+
+def fixed_otf_controls(profile):
+    """Restore Fixed mode even when the optional UI-state sidecar is absent."""
+    fields = {"otf_mode": "fixed"}
+    for number, suffix, blur in ((1, "", "blur_prob"), (2, "2", "second_blur_prob")):
+        stage = profile[f"stage{number}"]
+        fields["fixed_" + blur] = stage["blur"]
+        for control, field in (("kernel_type", "kernel"), ("blur_kernel_size", "size"),
+                               ("blur_sigma", "sigma"), ("resize_prob", "resize"),
+                               ("resize_range", "factor"), ("resize_mode", "mode"),
+                               ("noise_on", "noise"), ("noise_type", "noise_type"),
+                               ("noise_strength", "strength"), ("gray_noise_prob", "gray"),
+                               ("jpeg_prob", "jpeg"), ("jpeg_range", "quality")):
+            fields["fixed_" + control + suffix] = stage[field]
+    final = profile["final"]
+    fields.update(fixed_resize_mode3=final["mode"], fixed_final_sinc_prob=final["sinc"],
+                  fixed_final_kernel_range=final["size"])
+    if "usm" in profile:
+        fields.update(fixed_lq_usm=profile["usm"], fixed_lq_usm_radius_range=profile["usm_radius"],
+                      fixed_thicklines_prob=profile["thicklines"])
+    for key, value in profile.get("custom", {}).items():
+        if key != "otf_custom_fixed":
+            if key.endswith("_prob"):
+                value = bool(value)
+            fields["fixed_" + key] = value[0] if isinstance(value, list) else value
+    return fields

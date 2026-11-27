@@ -6,7 +6,7 @@ import ast
 
 from src.core.dataset_paths import is_lmdb_path
 from src.core.translations import script_tr as tr
-from src.core.otf_fixed import fixed_otf_options
+from src.core.otf_fixed import FIXED_OTF_KEY, fixed_otf_controls, fixed_otf_options, fixed_otf_profile
 from src.core.otf_custom_degradations import _ALL_CUSTOM_KEYS
 
 try:
@@ -369,6 +369,8 @@ class ConfigHandler:
                 except Exception:
                     _lflat2 = None
             flat = self._flatten_config(data)
+            if data.get(FIXED_OTF_KEY):
+                flat.update(fixed_otf_controls(data[FIXED_OTF_KEY]))
             flat["_detected_engine"] = detected
             if _lflat2 is not None:
                 flat["_loss_phase2_flat"] = _lflat2
@@ -1919,12 +1921,14 @@ class ConfigHandler:
                     _l["criterion"] = _ok[0]
 
             if fixed_otf:
-                model, kernels, custom = fixed_otf_options(data, redux=True)
+                options = fixed_otf_options(data, redux=True)
+                model, kernels, custom = options
                 for key in _ALL_CUSTOM_KEYS:
                     config.pop(key, None)
                 config.update(model)
                 config.update(custom)
                 config["datasets"]["train"].update(kernels)
+                config[FIXED_OTF_KEY] = fixed_otf_profile(data, redux=True, options=options)
 
             # LMDB dataroots (Tools > LMDB Creator) need the lmdb io_backend
             for _ds in (config.get("datasets") or {}).values():
@@ -2411,13 +2415,15 @@ class ConfigHandler:
         if not config["path"]["pretrain_network_g"]: del config["path"]["pretrain_network_g"]
 
         if model_type == "otf" and data.get("otf_mode") == "fixed":
-            model, kernels, custom = fixed_otf_options(data, redux=False)
+            options = fixed_otf_options(data, redux=False)
+            model, kernels, custom = options
             degradations = config["degradations"]
             for key in _ALL_CUSTOM_KEYS:
                 degradations.pop(key, None)
             degradations.update(model)
             degradations.update(kernels)
             degradations.update(custom)
+            config[FIXED_OTF_KEY] = fixed_otf_profile(data, redux=False, options=options)
 
         if _return_cfg:
             return config

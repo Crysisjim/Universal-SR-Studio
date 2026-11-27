@@ -394,11 +394,14 @@ class _PreviewWorker(QThread):
     def run(self):
         try:
             from PIL import Image
-            from src.core.otf_preview import apply_otf_pipeline
-            hq = Image.open(self.src).convert("RGB")
-            if max(hq.size) > 768:
-                hq.thumbnail((768, 768), Image.LANCZOS)
-            lq, log = apply_otf_pipeline(hq, self.cfg, scale=self.scale)
+            from src.core.otf_preview import apply_otf_pipeline, preview_fixed_file
+            if self.cfg.get("otf_mode") == "fixed":
+                hq, lq, log = preview_fixed_file(self.src, self.cfg, self.scale, self.cfg["patch_size"])
+            else:
+                hq = Image.open(self.src).convert("RGB")
+                if max(hq.size) > 768:
+                    hq.thumbnail((768, 768), Image.LANCZOS)
+                lq, log = apply_otf_pipeline(hq, self.cfg, scale=self.scale)
             self.done.emit(hq, lq, str(log))
         except Exception as e:
             self.fail.emit(str(e))
@@ -443,7 +446,7 @@ class _BatchWorker(QThread):
 class DegradationsTab(QWidget):
     jpeg_ranges_changed = Signal()
 
-    def __init__(self, settings, parent=None, *, engine=None):
+    def __init__(self, settings, parent=None, *, engine=None, patch_size=None):
         super().__init__(parent)
         self.settings = settings
         self._getters: dict[str, callable] = {}
@@ -459,6 +462,7 @@ class DegradationsTab(QWidget):
         self._profiles = [None, None]
         self._active = 0
         self._engine = engine or (lambda: self.settings.get("engine", "TraiNNer-Redux"))
+        self._patch_size = patch_size or (lambda: 64)
 
         root = QVBoxLayout(self); root.setContentsMargins(8, 8, 8, 8); root.setSpacing(8)
         mode_row = QHBoxLayout()
@@ -480,16 +484,12 @@ class DegradationsTab(QWidget):
         random_layout.addLayout(self._phase_row())
         root.addWidget(self._random_controls)
         self._fixed_info = QLabel(tr(
-            "Les moteurs tirent encore les facteurs intermédiaires entre la valeur saisie et 1, "
-            "la coupure du sinc et l’ordre du JPEG 2. NeoSR tire aussi les tailles de noyau "
-            "et les interpolations, et impose deux JPEG (qualité 99 si décoché). "
-            "Les effets custom nécessitent le hook Studio de Redux. "
-            "Le redimensionnement final suit l’échelle d’entraînement.",
-            "The engines still sample intermediate factors between the entered value and 1, "
-            "the sinc cutoff, and JPEG 2 order. NeoSR also samples kernel sizes and interpolation "
-            "and always applies both JPEG passes (quality 99 when unchecked). "
-            "Custom effects require Studio's Redux hook. "
-            "The final resize follows the training scale."))
+            "Le mode fixe utilise un recadrage centré et suspend les augmentations de données et le mélange ECO de Redux. "
+            "Seul le motif du bruit gaussien ou Poisson varie. "
+            "Le redimensionnement final suit l’échelle choisie, puis viennent le sinc et le JPEG 2 si activés.",
+            "Fixed mode uses a centered crop and suspends data augmentation and Redux ECO mixing. "
+            "Only the Gaussian or Poisson noise pattern varies. "
+            "The final resize follows the selected scale, followed by sinc and JPEG 2 when enabled."))
         self._fixed_info.setWordWrap(True)
         root.addWidget(self._fixed_info)
 
@@ -544,10 +544,10 @@ class DegradationsTab(QWidget):
                 gate(tr("Flou", "Blur"), blur),
                 value(tr("Sigma", "Sigma"), "blur_sigma" + suffix),
                 choice(tr("Type de noyau", "Kernel type"), "kernel_type" + suffix, KERNEL_TYPES, "iso"),
-                value(tr("Taille impaire du noyau (Redux)", "Odd kernel size (Redux)"), "blur_kernel_size" + suffix),
+                value(tr("Taille impaire du noyau", "Odd kernel size"), "blur_kernel_size" + suffix),
                 gate(tr("Redimensionnement intermédiaire", "Intermediate resize"), "resize_prob" + suffix),
-                value(tr("Facteur limite", "Factor bound"), "resize_range" + suffix),
-                choice(tr("Interpolation (Redux)", "Interpolation (Redux)"), "resize_mode" + suffix,
+                value(tr("Facteur exact", "Exact factor"), "resize_range" + suffix),
+                choice(tr("Interpolation", "Interpolation"), "resize_mode" + suffix,
                        RESIZE_MODES, "bicubic"),
             ]
             right = [
@@ -562,10 +562,10 @@ class DegradationsTab(QWidget):
                                    tr(f"Étape {number}", f"Stage {number}"))
         self.fixed_tabs.addTab(self._build_tab({
             "left": [
-                choice(tr("Interpolation finale (Redux)", "Final interpolation (Redux)"),
+                choice(tr("Interpolation finale", "Final interpolation"),
                        "resize_mode3", RESIZE_MODES, "bicubic"),
                 gate(tr("Filtre sinc final", "Final sinc filter"), "final_sinc_prob"),
-                value(tr("Taille impaire du sinc (Redux)", "Odd sinc size (Redux)"), "final_kernel_range"),
+                value(tr("Taille impaire du sinc", "Odd sinc size"), "final_kernel_range"),
             ],
             "right": [
                 ("h", tr("Avancé (Redux)", "Advanced (Redux)")),
@@ -1032,7 +1032,7 @@ class DegradationsTab(QWidget):
         return cfg
 
     def _preview_settings(self) -> dict:
-        return dict(self._collect(), engine=self._engine())
+        return dict(self._collect(), engine=self._engine(), patch_size=self._patch_size())
 
     def _refresh(self):
         src = self.src.text().strip()

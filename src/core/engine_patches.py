@@ -18,6 +18,7 @@ self-heal across engine re-clones/updates instead of silently disappearing.
 from __future__ import annotations
 
 import os
+from pathlib import Path
 from typing import Callable, Optional
 
 # Core module (also imported outside the Qt app): language from USRS_UI_LANG,
@@ -1641,7 +1642,177 @@ ENGINE_PATCHES: list[dict] = [
         ),
         "description": ('LMDB validation : image LR écrite depuis le tenseur.', 'LMDB validation: LR image written from the tensor.'),
     },
+    # Fixed OTF enters a separate tensor pipeline before any upstream draws.
+    # The legacy Redux phase/custom hooks remain inside the original branch.
+    {
+        "engine": "redux",
+        "path": "traiNNer/models/realesrgan_model.py",
+        "fixed_otf": True,
+        "old": (
+            '    def __init__(self, opt: ReduxOptions) -> None:\n'
+            '        super().__init__(opt)\n'
+            '\n'
+            '        self.queue_lr: Tensor | None = None\n'
+        ),
+        "new": (
+            '    def __init__(self, opt: ReduxOptions) -> None:\n'
+            '        from traiNNer.utils.usrs_fixed_otf import load_profile\n'
+            '\n'
+            '        if opt.is_train and opt.train is not None and load_profile() is not None:\n'
+            '            # ECO changes the pair in feed_data as the training iteration advances.\n'
+            '            opt.train.eco.enabled = False\n'
+            '        super().__init__(opt)\n'
+            '\n'
+            '        self.queue_lr: Tensor | None = None\n'
+        ),
+        "description": ("OTF fixe : suspend le mélange ECO des paires Redux.", "Fixed OTF: bypass Redux ECO pair mixing."),
+    },
+    {
+        "engine": "redux",
+        "path": "traiNNer/data/realesrgan_dataset.py",
+        "fixed_otf": True,
+        "old": (
+            '        vips_img_gt = vipsimfrompath(gt_path)\n'
+            '\n'
+            '        # -------------------- Do augmentation for training: flip, rotation -------------------- #\n'
+        ),
+        "new": (
+            '        vips_img_gt = vipsimfrompath(gt_path)\n'
+            '        from traiNNer.utils.usrs_fixed_otf import load_profile, redux_sample\n'
+            '\n'
+            '        fixed = load_profile()\n'
+            '        if fixed is not None:\n'
+            '            return redux_sample(vips_img_gt, gt_path, fixed, self.opt.scale, self.opt.gt_size)\n'
+            '\n'
+            '        # -------------------- Do augmentation for training: flip, rotation -------------------- #\n'
+        ),
+        "description": ("OTF fixe : recadrage et noyaux Redux.", "Fixed OTF: Redux crop and kernels."),
+    },
+    {
+        "engine": "redux",
+        "path": "traiNNer/models/realesrgan_model.py",
+        "fixed_otf": True,
+        "old": (
+            '        if self.is_train:\n'
+            '            assert (\n'
+            '                "gt" in data\n'
+        ),
+        "new": (
+            '        if self.is_train:\n'
+            '            from traiNNer.utils.usrs_fixed_otf import feed_fixed, load_profile, save_debug\n'
+            '\n'
+            '            fixed = load_profile()\n'
+            '            if fixed is not None:\n'
+            '                feed_fixed(self, data, fixed, self.opt.scale,\n'
+            '                           self.opt.datasets["train"].gt_size // self.opt.scale, self.memory_format)\n'
+            '                if self.otf_debug:\n'
+            '                    save_debug(self, OTF_DEBUG_PATH, self.otf_debug_limit)\n'
+            '                return\n'
+            '\n'
+            '            assert (\n'
+            '                "gt" in data\n'
+        ),
+        "description": ("OTF fixe : synthèse Redux avant les tirages.", "Fixed OTF: Redux synthesis before random draws."),
+    },
+    {
+        "engine": "neosr",
+        "path": "neosr/data/otf_dataset.py",
+        "fixed_otf": True,
+        "old": (
+            '        gt_path = self.paths[index]\n'
+            '        # avoid errors caused by high latency in reading files\n'
+        ),
+        "new": (
+            '        gt_path = self.paths[index]\n'
+            '        from neosr.utils.usrs_fixed_otf import load_profile, neosr_sample\n'
+            '\n'
+            '        fixed = load_profile()\n'
+            '        # avoid errors caused by high latency in reading files\n'
+        ),
+        "description": ("OTF fixe : charge le profil dans le dataset NeoSR.", "Fixed OTF: load profile in the NeoSR dataset."),
+    },
+    {
+        "engine": "neosr",
+        "path": "neosr/data/otf_dataset.py",
+        "fixed_otf": True,
+        "old": (
+            '                # change another file to read\n'
+            '                index = random.randint(0, self.__len__())\n'
+            '                gt_path = self.paths[index]\n'
+        ),
+        "new": (
+            '                if fixed is None:\n'
+            '                    # change another file to read\n'
+            '                    index = random.randint(0, self.__len__())\n'
+            '                    gt_path = self.paths[index]\n'
+        ),
+        "description": ("OTF fixe : NeoSR réessaie la même source.", "Fixed OTF: NeoSR retries the same source."),
+    },
+    {
+        "engine": "neosr",
+        "path": "neosr/data/otf_dataset.py",
+        "fixed_otf": True,
+        "old": (
+            '        # -------------------- Do augmentation for training: flip, rotation -------------------- #\n'
+            '        img_gt = basic_augment(  # type: ignore[assignment]\n'
+        ),
+        "new": (
+            '        if fixed is not None:\n'
+            '            return neosr_sample(img_gt, gt_path, fixed, self.opt["scale"], self.opt["patch_size"], self.color)\n'
+            '\n'
+            '        # -------------------- Do augmentation for training: flip, rotation -------------------- #\n'
+            '        img_gt = basic_augment(  # type: ignore[assignment]\n'
+        ),
+        "description": ("OTF fixe : recadrage et noyaux NeoSR.", "Fixed OTF: NeoSR crop and kernels."),
+    },
+    {
+        "engine": "neosr",
+        "path": "neosr/models/otf.py",
+        "fixed_otf": True,
+        "old": (
+            '        if self.is_train:\n'
+            '            # training data synthesis\n'
+            '            self.gt = data["gt"].to(device=self.device, non_blocking=True)  # type: ignore[union-attr]\n'
+        ),
+        "new": (
+            '        if self.is_train:\n'
+            '            from neosr.utils.usrs_fixed_otf import feed_fixed, load_profile\n'
+            '\n'
+            '            fixed = load_profile()\n'
+            '            if fixed is not None:\n'
+            '                feed_fixed(self, data, fixed, self.opt["scale"], self.patch_size)\n'
+            '                return\n'
+            '\n'
+            '            # training data synthesis\n'
+            '            self.gt = data["gt"].to(device=self.device, non_blocking=True)  # type: ignore[union-attr]\n'
+        ),
+        "description": ("OTF fixe : synthèse NeoSR avec étapes désactivables.", "Fixed OTF: NeoSR synthesis with optional stages."),
+    },
 ]
+
+
+def _fixed_otf_sources(engine_root, engine):
+    from src.core.otf_custom_degradations import PATCH_CODE, PATCH_FILENAME
+
+    package = {"redux": "traiNNer", "neosr": "neosr"}[engine]
+    utils = Path(engine_root) / package / "utils"
+    helper = Path(__file__).with_name("usrs_fixed_otf.py")
+    return {
+        utils / helper.name: helper.read_bytes(),
+        utils / PATCH_FILENAME: PATCH_CODE.encode("utf-8"),
+    }
+
+
+def fixed_otf_patches_ready(engine_root, engine):
+    """All Fixed dispatch points and both runtime files must be present before launch."""
+    try:
+        return all(path.read_bytes() == content
+                   for path, content in _fixed_otf_sources(engine_root, engine).items()) and all(
+            patch["new"] in (Path(engine_root) / patch["path"]).read_text(encoding="utf-8")
+            for patch in ENGINE_PATCHES if patch["engine"] == engine and patch.get("fixed_otf")
+        )
+    except OSError:
+        return False
 
 
 def apply_engine_patches(
@@ -1655,8 +1826,23 @@ def apply_engine_patches(
     changed shape since the patch was written), logs a warning and moves on —
     a stale patch must never block training or inference.
     """
+    fixed_runtime_ready = False
+    try:
+        if engine in ("redux", "neosr") and any(
+            patch["engine"] == engine and patch.get("fixed_otf")
+            and (Path(engine_root) / patch["path"]).is_file() for patch in ENGINE_PATCHES
+        ):
+            for target, content in _fixed_otf_sources(engine_root, engine).items():
+                if not target.is_file() or target.read_bytes() != content:
+                    target.write_bytes(content)
+            fixed_runtime_ready = True
+    except OSError as e:
+        if log:
+            log(tr(f"[PATCH] Installation OTF fixe échouée : {e}", f"[PATCH] Could not install Fixed OTF: {e}"))
     for patch in ENGINE_PATCHES:
         if patch["engine"] != engine:
+            continue
+        if patch.get("fixed_otf") and not fixed_runtime_ready:
             continue
         target = os.path.join(engine_root, *patch["path"].split("/"))
         if not os.path.isfile(target):
@@ -1683,6 +1869,11 @@ def apply_engine_patches(
                         f"[PATCH] {patch['path']}: expected pattern not found (upstream file changed?) — patch skipped. Check manually.",
                     )
                 )
+            continue
+        if patch.get("fixed_otf") and content.count(patch["old"]) != 1:
+            if log:
+                log(tr(f"[PATCH] Ancrage OTF fixe ambigu dans {patch['path']}.",
+                       f"[PATCH] Ambiguous Fixed OTF anchor in {patch['path']}."))
             continue
         try:
             content = content.replace(patch["old"], patch["new"], 1)

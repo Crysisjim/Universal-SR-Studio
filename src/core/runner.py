@@ -6,6 +6,8 @@ import signal
 import time
 import ctypes
 
+from src.core.otf_fixed import FIXED_OTF_ENV, FIXED_OTF_KEY, FIXED_OTF_SIDECAR
+
 
 def _t(fr: str, en: str) -> str:
     # UI QT (PySide6) : la langue vit dans qt_ui.i18n. Same pattern as compute_estimator._t().
@@ -719,7 +721,7 @@ class TrainingRunner:
         "monitoring", "augmentation", "aug_prob",
         "use_moa", "moa_augs", "moa_probs", "moa_debug", "moa_debug_limit",
         "deg_phase2", "deg_phase2_ramp", "loss_phase2", "loss_phase2_ramp",
-        "usrs_texture_metrics",
+        "usrs_texture_metrics", FIXED_OTF_KEY,
     }
 
     # Redux OTF options read in RealESRGANModel.feed_data, so they can change during
@@ -733,6 +735,49 @@ class TrainingRunner:
         "gaussian_noise_prob2", "noise_range2", "poisson_scale_range2", "gray_noise_prob2",
         "jpeg_prob2", "jpeg_range2",
     )
+
+    def _prepare_fixed_otf(self, config_path, script_path, log_callback):
+        """Export the Studio profile next to train.py and return the launch snapshot."""
+        import json
+        import tempfile
+        from pathlib import Path
+
+        from src.core.engine_patches import fixed_otf_patches_ready
+
+        engine_dir = Path(script_path).parent
+        sidecar = engine_dir / FIXED_OTF_SIDECAR
+        is_toml = str(config_path).lower().endswith(".toml")
+        try:
+            if is_toml:
+                import tomllib
+                with open(config_path, "rb") as stream:
+                    cfg = tomllib.load(stream)
+            else:
+                import yaml
+                with open(config_path, encoding="utf-8") as stream:
+                    cfg = yaml.safe_load(stream) or {}
+        except Exception:
+            cfg = {}  # The engine will report an invalid training config.
+        profile = cfg.get(FIXED_OTF_KEY)
+        if profile is None:
+            sidecar.unlink(missing_ok=True)
+            return ""
+        engine = "neosr" if is_toml else "redux"
+        if (not isinstance(profile, dict) or profile.get("engine") != engine
+                or not fixed_otf_patches_ready(engine_dir, engine)):
+            raise ValueError(_t("Les patchs OTF fixes requis ne sont pas installés pour ce moteur.",
+                                "The required Fixed OTF patches are not installed for this engine."))
+        snapshot = json.dumps(profile, allow_nan=False)
+        # A direct engine launch can only see a complete sidecar.
+        with tempfile.NamedTemporaryFile(mode="w", dir=engine_dir, prefix=sidecar.name + ".",
+                                         suffix=".tmp", encoding="utf-8", delete=False) as stream:
+            stream.write(snapshot)
+        try:
+            os.replace(stream.name, sidecar)
+        finally:
+            Path(stream.name).unlink(missing_ok=True)
+        log_callback(_t("[OTF fixe] Profil transmis au moteur.\n", "[Fixed OTF] Profile passed to the engine.\n"))
+        return snapshot
 
     def _prepare_phase_degradations(self, config_path, script_path, log_callback):
         """Phase degradations (redux): write _usr_studio_deg_phase.json from the config's
@@ -1441,6 +1486,13 @@ class TrainingRunner:
         # neosr = AetherNet (aether_*). DOIT tourner aussi pour neosr, sinon les archs
         # aether_* ne sont jamais copiées → KeyError "aether_* not in arch registry".
         self._inject_custom_engine_files(script_path, log_callback)
+        try:
+            fixed_profile = self._prepare_fixed_otf(config_path, script_path, log_callback)
+        except Exception as e:
+            log_callback(_t(f"[OTF fixe] Préparation impossible : {e}\n",
+                            f"[Fixed OTF] Preparation failed: {e}\n"))
+            on_finish_callback(1)
+            return
 
         # Nettoyer les fichiers non-images dans les dossiers de validation (Thumbs.db, .DS_Store, etc.)
         self._clean_val_dirs(config_path, log_callback)
@@ -1476,15 +1528,27 @@ class TrainingRunner:
         # traiNNer-redux uses strict msgspec parsing and rejects unknown top-level fields
         # (monitoring, augmentation, …). The original config keeps these USS-only sections;
         # we run on a stripped working copy so the original file on disk is never modified.
-        run_config = config_path
         self._tmp_config = None
-        if "trainner" in _wd_lower or "redux" in _wd_lower:
+        is_redux = "trainner" in _wd_lower or "redux" in _wd_lower
+        custom_keys = None
+        if is_redux:
             # Wire custom degradations (sidecar + engine patch) and learn which custom
             # keys to also strip from the working copy (msgspec rejects them).
-            custom_keys = self._prepare_custom_degradations(config_path, script_path, log_callback)
-            self._prepare_phase_degradations(config_path, script_path, log_callback)
+            if fixed_profile:
+                from src.core.otf_custom_degradations import _ALL_CUSTOM_KEYS
+                custom_keys = _ALL_CUSTOM_KEYS  # The Fixed runner uses the snapshot for custom effects.
+            else:
+                custom_keys = self._prepare_custom_degradations(config_path, script_path, log_callback)
+                self._prepare_phase_degradations(config_path, script_path, log_callback)
             self._prepare_phase_losses(config_path, script_path, log_callback)
-            run_config = self._make_working_config(config_path, log_callback, extra_strip_keys=custom_keys)
+
+        run_config = self._make_working_config(config_path, log_callback, extra_strip_keys=custom_keys)
+        if fixed_profile and run_config == config_path:
+            log_callback(_t("[OTF fixe] Impossible de préparer la configuration du moteur.\n",
+                            "[Fixed OTF] Could not prepare the engine configuration.\n"))
+            on_finish_callback(1)
+            return
+        if is_redux:
             # Pre-launch config hygiene on the working copy (original never touched):
             self._runner_sanity_scheduler(run_config, log_callback)
             self._runner_check_val_scale(run_config, log_callback)
@@ -1493,12 +1557,6 @@ class TrainingRunner:
                 self._runner_auto_resume(run_config, script_path, log_callback)
             self._runner_pre_archive(run_config, script_path, log_callback)
         else:
-            # NeoSR path — custom-degradation injection is redux-specific, but the
-            # USS-only [monitoring] table (added 2026-09-17 for TB port persistence)
-            # still needs stripping before the engine sees the TOML, same reasoning as
-            # the Redux msgspec strip above (unverified whether neosr's own parser is
-            # equally strict, so strip defensively rather than risk a crash).
-            run_config = self._make_working_config(config_path, log_callback)
             # Auto-resume itself has no msgspec/Redux dependency once it's format-aware.
             # It used to live only inside the Redux branch above, so the "Auto-resume"
             # checkbox silently did nothing on NeoSR (no error, no log line, just never
@@ -1510,7 +1568,9 @@ class TrainingRunner:
         self._ensure_triton_if_needed(config_path, python_path, log_callback, run_config)
 
         # Lancement du thread principal
-        thread = threading.Thread(target=self._run_process, args=(python_path, script_path, run_config, log_callback, on_finish_callback))
+        thread = threading.Thread(target=self._run_process,
+                                  args=(python_path, script_path, run_config, log_callback,
+                                        on_finish_callback, fixed_profile))
         thread.daemon = True
         thread.start()
 
@@ -1601,7 +1661,7 @@ class TrainingRunner:
             try: self.ngrok_process.kill(); self.ngrok_process = None
             except Exception: pass
 
-    def _run_process(self, python_path, script_path, config_path, log_callback, on_finish_callback):
+    def _run_process(self, python_path, script_path, config_path, log_callback, on_finish_callback, fixed_profile=""):
         self.is_running = True
         script_dir = os.path.dirname(script_path)
         cmd = [python_path, script_path, "-opt", config_path]
@@ -1631,6 +1691,7 @@ class TrainingRunner:
             # Force UTF-8 for the child process — fixes UnicodeEncodeError on Windows cp1252
             # when engines like traiNNer-redux print emojis (rocket etc.) via rich logging.
             child_env = os.environ.copy()
+            child_env[FIXED_OTF_ENV] = fixed_profile or "null"
             child_env["PYTHONIOENCODING"] = "utf-8"
             child_env["PYTHONUTF8"] = "1"
             child_env["PYTHONWARNINGS"] = "ignore::FutureWarning:pynvml"
