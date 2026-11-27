@@ -4,6 +4,7 @@ import os
 import sys
 import ast
 
+from src.core.dataset_paths import is_lmdb_path
 from src.core.translations import script_tr as tr
 from src.core.otf_fixed import fixed_otf_options
 from src.core.otf_custom_degradations import _ALL_CUSTOM_KEYS
@@ -12,6 +13,41 @@ try:
     import tomllib
 except ImportError:
     import toml as tomllib
+
+_REDUX_OTF_DATASET_MODES = ("otf", "realesrgandataset", "bicubic")
+
+
+def redux_lmdb_error(data: dict) -> str | None:
+    """Report the unsupported LMDB roots used by Redux in this config."""
+    mode = data.get("dataset_mode", "paired")
+    is_otf = mode in _REDUX_OTF_DATASET_MODES
+    train_lmdb = is_lmdb_path(data.get("dataroot_gt")) or (
+        not is_otf and is_lmdb_path(data.get("dataroot_lq"))
+    )
+    val_enabled = str(data.get("val_enabled", True)).lower() in ("true", "1", "yes", "on")
+    val_lmdb = val_enabled and any(is_lmdb_path(data.get(key)) for key in ("val_gt", "val_lq"))
+    if mode == "sequence" and (train_lmdb or val_lmdb):
+        return tr(
+            "TraiNNer-Redux exige des dossiers de frames pour les datasets Séquence.",
+            "TraiNNer-Redux requires frame folders for sequence datasets.",
+        )
+    if train_lmdb:
+        if is_otf:
+            return tr(
+                "La lecture LMDB de l’entraînement OTF est cassée dans traiNNer-redux (bb66bb8c). Choisissez un dossier d’images pour Train GT.",
+                "OTF training LMDB reads are broken in traiNNer-redux (bb66bb8c). Choose an image folder for Train GT.",
+            )
+        return tr(
+            "La lecture LMDB de l’entraînement apparié est cassée dans traiNNer-redux (bb66bb8c). Choisissez des dossiers d’images pour Train GT et LQ.",
+            "Paired training LMDB reads are broken in traiNNer-redux (bb66bb8c). Choose image folders for Train GT and LQ.",
+        )
+    if val_lmdb:
+        return tr(
+            "La lecture LMDB de la validation appariée est cassée dans traiNNer-redux (bb66bb8c). Choisissez des dossiers d’images pour Val GT et LQ.",
+            "Paired validation LMDB reads are broken in traiNNer-redux (bb66bb8c). Choose image folders for Val GT and LQ.",
+        )
+    return None
+
 
 # UI display names that differ from neosr loss registry keys.
 _LOSS_TYPE_MAP = {
@@ -1058,9 +1094,16 @@ class ConfigHandler:
             lq_size = safe_num("patch_size", 64, int)
             bs = safe_num("batch_size", 4, int)
             _ds_mode = data.get("dataset_mode", "paired")
-            is_otf = _ds_mode in ("otf", "realesrgandataset", "bicubic")
+            is_otf = _ds_mode in _REDUX_OTF_DATASET_MODES
             fixed_otf = is_otf and data.get("otf_mode") == "fixed"
             is_sequence = _ds_mode == "sequence"
+            val_enabled = safe_bool("val_enabled", True)
+
+            # On bb66bb8c, paired train/val still build invalid LMDB paths and OTF
+            # still treats LMDB keys as filenames. Disabled validation never opens its roots.
+            lmdb_error = redux_lmdb_error(data)
+            if lmdb_error:
+                return False, lmdb_error
 
             config = {
                 "name": exp_name,
@@ -1366,18 +1409,6 @@ class ConfigHandler:
                 "dataroot_gt": [val_gt] if val_gt else ["datasets/val/dataset1/hr"],
                 "dataroot_lq": [val_lq] if val_lq else ["datasets/val/dataset1/lr"],
             }
-            # LMDB (Tools > LMDB Creator): the pinned traiNNer-redux cannot read it.
-            # Its OTF dataset hands the LMDB keys to the image loader as file paths, and
-            # the paired one builds its path list from the letters of "lq"/"gt" (keys
-            # "l_path"/"g_path") and opens the folder lists as one path. NeoSR reads it.
-            _is_lmdb = lambda x: str(x).rstrip("/\\").lower().endswith(".lmdb")
-            _roots = (list(train_ds.get("dataroot_gt", [])) + list(train_ds.get("dataroot_lq", []))
-                      + list(val_ds.get("dataroot_gt", [])) + list(val_ds.get("dataroot_lq", [])))
-            if any(_is_lmdb(x) for x in _roots):
-                return False, (tr(
-                    "LMDB : traiNNer-redux ne sait pas lire les bases LMDB (lecture cassée dans le moteur). Utilisez NeoSR (mode paired, GT + LQ en .lmdb) ou un dossier d'images.",
-                    "LMDB: traiNNer-redux cannot read LMDB databases. Use NeoSR (paired mode, GT and LQ as .lmdb) or an image folder.",
-                ))
             if is_sequence:
                 # Validation also uses PairedVideoDataset (needs GT for periodic metrics).
                 # No gt_size here: val runs on full images, no cropping (same as pairedimagedataset).
@@ -1387,7 +1418,7 @@ class ConfigHandler:
                 # and traiNNer then dies in validation with "ZeroDivisionError".
                 _vlq = val_ds["dataroot_lq"][0]
                 # Only matters when validation runs (it blocked saving with validation off).
-                if safe_bool("val_enabled", True) and os.path.isdir(_vlq):
+                if val_enabled and os.path.isdir(_vlq):
                     _scenes = {}
                     for _f in os.listdir(_vlq):
                         if _f.lower().endswith((".png", ".jpg", ".jpeg")):
@@ -1846,7 +1877,7 @@ class ConfigHandler:
 
             # Val
             config["val"] = {
-                "val_enabled": safe_bool("val_enabled", True),
+                "val_enabled": val_enabled,
                 "val_freq": safe_num("val_freq", 1000, int),
                 "save_img": safe_bool("save_img", True),
                 "tile_size": safe_num("tile", 0, int),
