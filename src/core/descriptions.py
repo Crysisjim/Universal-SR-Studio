@@ -525,6 +525,12 @@ TOOLTIPS = {
     "fdat_rd_depth": "FDAT-RD — répétitions du motif spatial → canal → dictionnaire par groupe (2 → 6 blocs).\nDéfaut : 2.",
     "fdat_rd_dict": "FDAT-RD — taille du dictionnaire appris de structures (traits, yeux, cheveux) que chaque pixel peut consulter.\nMultiple de 32 conseillé.\nSmall 64, Medium 128, Large 256.",
     "fdat_rd_checkpoint": "FDAT-RD — gradient checkpointing : recalcule au lieu de stocker, pour baisser fortement la VRAM d'entraînement (plus lent).\nUtile pour les grands patchs ou le preset Large. Sans effet à l'inférence.\nDéfaut : false.",
+    "fdat_rd3_stem": "FDAT-RD3 (2×) — resize agrandit l’entrée de 2×, puis applique un pixel-unshuffle ×4. Unshuffle applique directement un pixel-unshuffle ×2 et permet le chargement des poids FDAT-RD 2× compatibles. Dans les deux cas, le corps travaille à la moitié de la résolution LQ.\nChoisir un patch LQ multiple de 60 pour éviter le padding. Recettes de l’auteur : 120 en L1, 240 en GAN.",
+    "fdat_rd3_resize": "Noyau du redimensionnement fixe dans le mode resize. Les recettes L1 et GAN de l’auteur utilisent Mitchell (bicubique B = C = 1/3).",
+    "fdat_rd3_groups": "Nombre de groupes résiduels. Small et Medium en utilisent 4, Large en utilise 6. Chaque groupe suit le même motif de blocs.",
+    "fdat_rd3_depth": "Nombre de répétitions du motif spatial → canal → dictionnaire dans chaque groupe. Une valeur de 2 donne 6 blocs par groupe.",
+    "fdat_rd3_dict": "Nombre de jetons appris du dictionnaire consulté par chaque pixel. Small : 64, Medium : 128, Large : 256.",
+    "fdat_rd3_checkpoint": "Recalcule les blocs pendant la rétropropagation pour réduire la VRAM d’entraînement, au prix de calculs supplémentaires. Désactivé par défaut.",
     "tfdatv2_depth": "TFDAT v2 — blocs par groupe et par type (spatial + canal) : 3 → 6 blocs par groupe.\nPlus = meilleure qualité, plus lent.\nDéfaut : 3 (2x_bndl_animefilm_v3).",
     "tfdatv2_flow": "TFDAT v2 — largeur du réseau de flux optique pyramidal (canaux du 1er niveau ; ×2 et ×3 aux niveaux suivants).\nGère l'alignement des frames voisines sur la frame centrale.\nDéfaut : 32.",
     "motsr_stage": "MoTSR — partie du réseau entraînée.\n• joint : tout le réseau (choix sûr, y compris sans pretrain).\n• bootstrap : seulement la fusion temporelle et les retours récurrents ; le corps image est gelé. À utiliser avec un pretrain MoSRv2 2x (champ Pretrain Model), sinon le corps reste aléatoire.\n• partial : + les N derniers blocs et la tête (voir Blocs dégelés).\nRecette de l'auteur : bootstrap → partial → joint, en reprenant à chaque fois le modèle précédent en pretrain.\nDéfaut : joint.",
@@ -1089,6 +1095,12 @@ TOOLTIPS_EN = {
     "fdat_rd_depth": "FDAT-RD — repetitions of the spatial → channel → dictionary pattern per group (2 → 6 blocks).\nDefault: 2.",
     "fdat_rd_dict": "FDAT-RD — size of the learned dictionary of structures (lines, eyes, hair) every pixel can query.\nA multiple of 32 is recommended.\nSmall 64, Medium 128, Large 256.",
     "fdat_rd_checkpoint": "FDAT-RD — gradient checkpointing: recompute instead of storing, to cut training VRAM a lot (slower).\nUseful for big patches or the Large preset. No effect at inference.\nDefault: false.",
+    "fdat_rd3_stem": "FDAT-RD3 (2×) — resize enlarges the input by 2×, then applies 4× pixel unshuffle. Unshuffle applies 2× pixel unshuffle directly and can load compatible 2× FDAT-RD weights. Both stems run the body at half the LQ resolution.\nUse an LQ patch divisible by 60 to avoid padding. Author’s recipes use 120 for L1 and 240 for GAN.",
+    "fdat_rd3_resize": "Fixed resampling kernel for the resize stem. The author’s L1 and GAN recipes use Mitchell (bicubic B = C = 1/3).",
+    "fdat_rd3_groups": "Number of residual groups. Small and Medium use 4, Large uses 6. Every group follows the same block pattern.",
+    "fdat_rd3_depth": "Number of spatial → channel → dictionary repetitions per group. A value of 2 gives 6 blocks per group.",
+    "fdat_rd3_dict": "Number of learned dictionary tokens that each pixel can query. Small uses 64, Medium 128, and Large 256.",
+    "fdat_rd3_checkpoint": "Recomputes blocks during backpropagation to reduce training VRAM at the cost of additional compute. Off by default.",
     "tfdatv2_depth": "TFDAT v2 — blocks per group and per type (spatial + channel): 3 → 6 blocks per group.\nMore = better quality, slower.\nDefault: 3 (2x_bndl_animefilm_v3).",
     "tfdatv2_flow": "TFDAT v2 — width of the pyramid optical-flow net (first level channels; ×2 and ×3 at the next levels).\nAligns the neighbour frames onto the centre frame.\nDefault: 32.",
     "motsr_stage": "MoTSR — which part of the network is trained.\n• joint: the whole network (safe choice, also without a pretrain).\n• bootstrap: only the temporal fusion and recurrent feedback; the image body is frozen. Use with a MoSRv2 2x pretrain (Pretrain Model field), otherwise the body stays random.\n• partial: + the last N blocks and the head (see Unfrozen blocks).\nAuthor's recipe: bootstrap → partial → joint, each time resuming from the previous model as pretrain.\nDefault: joint.",
@@ -1975,6 +1987,13 @@ _PARAGONSR_ARCHS = [
 ]
 
 
+_FDAT_RD3_PRESETS = (
+    ("fdat_rd3_small", 4, 64),
+    ("fdat_rd3_medium", 4, 128),
+    ("fdat_rd3_large", 6, 256),
+)
+
+
 REDUX_ARCH_FAMILIES = {
     # Catégorisation basée sur bench Redux 2026-05-19 (GTX 1080 Ti, scale=1)
     "✨ Recommandé": ["span_s", "artcnn_r16f96", "lkfmixer_t", "swinir_s", "seemore_t", "compact", "realplksr", "omnisr"],
@@ -2036,6 +2055,7 @@ REDUX_ARCH_FAMILIES = {
         # tokens, anime DVD/LD → BluRay, export TensorRT statique
         *(["fdat_rd_small", "fdat_rd_medium", "fdat_rd_large"]
           if _pending_arch_available("fdat_rd_arch.py") else []),
+        *[name for name, _, _ in _FDAT_RD3_PRESETS],
         # WSR (Rift73) — tronc résiduel large + flux de contexte LR/4 (+ attention Halo
         # pour wsr / wsr_compact) ; convolutif, export TensorRT simple
         "wsr_mobile", "wsr_superultracompact", "wsr_ultracompact", "wsr_compact", "wsr",
@@ -2772,6 +2792,19 @@ REDUX_ARCH_FIELDS = {
         {"label": "Checkpoint", "key": "use_checkpoint", "default": "false", "type": "combobox",
          "choices": ["false", "true"], "tip_key": "fdat_rd_checkpoint"},
     ] for _n, _g, _m in (("fdat_rd_small", 4, 64), ("fdat_rd_medium", 4, 128), ("fdat_rd_large", 6, 256))},
+    # FDAT-RD3 defaults follow the author's L1/GAN recipes for stem and resampling.
+    **{name: [
+        {"label": "Stem", "key": "stem", "default": "resize", "type": "combobox",
+         "choices": ["resize", "unshuffle"], "tip_key": "fdat_rd3_stem"},
+        {"label": "Resize Kernel", "key": "resize_kernel", "default": "mitchell", "type": "combobox",
+         "choices": ["mitchell", "catmull_rom", "spline16", "spline36", "spline64", "lanczos"],
+         "tip_key": "fdat_rd3_resize"},
+        {"label": "Groups", "key": "num_groups", "default": groups, "tip_key": "fdat_rd3_groups"},
+        {"label": "Depth/Groupe", "key": "depth_per_group", "default": 2, "tip_key": "fdat_rd3_depth"},
+        {"label": "Dict Tokens", "key": "num_dict_tokens", "default": tokens, "tip_key": "fdat_rd3_dict"},
+        {"label": "Checkpoint", "key": "use_checkpoint", "default": "false", "type": "combobox",
+         "choices": ["false", "true"], "tip_key": "fdat_rd3_checkpoint"},
+    ] for name, groups, tokens in _FDAT_RD3_PRESETS},
     # TFDAT v2 (Kim2091, branche tfdat-v2 — 2x_bndl_animefilm_v3). clip_size = celui du
     # dataset, injecté par config_handler (la couche de fusion en dépend).
     "tfdatv2": [
@@ -2817,6 +2850,7 @@ ARCH_MIN_PATCH = {
     "cascadedgaze": 64, "hit_lmlt": 64, "lmlt_base": 64, "lmlt_large": 64, "lmlt_tiny": 64,
     "metaflexnet": 64, "scunet_aaf6aa": 64, "tscunet": 64, "temporalspan": 64, "tfdat": 64, "tfdatv2": 64,
     "fdat_rd_small": 60, "fdat_rd_medium": 60, "fdat_rd_large": 60,
+    **{name: 60 for name, _, _ in _FDAT_RD3_PRESETS},
     "swin2sr_s": 64, "swin2sr_m": 64, "swin2sr_l": 64, "sst_large": 64,
     # moteur REQUIRE_32_HW
     "emt": 32, "hit_srf": 32, "realcugan": 32, "escrealm": 32, "escrealm_xl": 32,
@@ -2868,6 +2902,7 @@ ARCH_FIXED_SCALE = {
     "cascadedgaze": 1,
     # MoTSR : _TemporalBase lève ValueError si scale != 2 (design centré 2x).
     "motsr": 2,
+    **{name: 2 for name, _, _ in _FDAT_RD3_PRESETS},
 }
 
 # Archs avec un SCALE MINIMUM (refusent en dessous → ValueError au build).

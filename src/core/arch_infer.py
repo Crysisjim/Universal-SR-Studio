@@ -29,7 +29,7 @@ NTIRE_ARCHS = frozenset({"spanv2", "spanv2_f48", "dwmamba"})
 
 #: Archs that take a single image. MoTSR is a video model (5 frames + recurrence) and
 #: only runs through Quick Upscale's sequence pipeline.
-IMAGE_ARCHS = {"heart", "nerve", "pulse", "wiresr", "fdat_rd", "dat_iln", "scunet_aaf6aa", "wsr",
+IMAGE_ARCHS = {"heart", "nerve", "pulse", "wiresr", "fdat_rd", "fdat_rd3", "dat_iln", "scunet_aaf6aa", "wsr",
                "dual", "spanf3", "ucan", "ucan_l"} | LSM_ARCHS | NTIRE_ARCHS
 
 UCAN_SIGNATURE = (
@@ -37,6 +37,12 @@ UCAN_SIGNATURE = (
     "rg_1.residual_group.blocks.0.l_attn.pos_emb.sin_coef",
     "rg_2.residual_group.blocks.0.l_attn.lepe.weight",
 )
+
+FDAT_RD3_SIGNATURE = frozenset({
+    "MetaFDATRD3", "conv_first.1.weight", "groups.0.blocks.0.n1.weight",
+    "groups.0.blocks.0.ffn.fc1.weight", "upsampler.0.weight", "upsampler.2.weight",
+    "upsampler.3.weight",
+})
 
 
 #: Video archs built here for Quick Upscale's sequence pipeline.
@@ -75,6 +81,9 @@ def detect(state_dict) -> str | None:
     if ntire_arch:
         return ntire_arch
     keys = state_dict.keys()
+    # The author marks RD3 explicitly. RD/RD2 instead carry upsampler.MetaUpsample.
+    if FDAT_RD3_SIGNATURE <= keys:
+        return "fdat_rd3"
     # FDAT-RD before anything FDAT-like: its checkpoints also satisfy FDAT's detection.
     if ("groups.0.blocks.0.attn.rel_pos_bias" in state_dict
             and "groups.0.blocks.2.attn.dictionary" in state_dict
@@ -496,6 +505,61 @@ def fdat_rd_kwargs(sd) -> dict:
     }
 
 
+def fdat_rd3_kwargs(sd) -> dict:
+    """Rebuild native RD3 checkpoints using the author's spandrel detection rules."""
+    _, stem_id, _ = sd["MetaFDATRD3"].tolist()
+    stem = ("resize", "unshuffle")[int(stem_id)]
+    factor = 4 if stem == "resize" else 2
+    embed_dim, packed_ch = sd["conv_first.1.weight"].shape[:2]
+    num_in_ch, remainder = divmod(packed_ch, factor ** 2)
+    if remainder:
+        raise ValueError(f"FDAT-RD3: {packed_ch} packed channels for stem {stem!r}")
+
+    blocks = "groups.0.blocks."
+    num_groups = len({k.split(".")[1] for k in sd if k.startswith("groups.")})
+    num_blocks = len({k.split(".")[3] for k in sd if k.startswith(blocks)})
+
+    def block_type(i):
+        prefix = f"{blocks}{i}.attn."
+        if prefix + "dictionary" in sd:
+            return "dictionary"
+        if prefix + "temp" in sd:
+            return "channel"
+        return "spatial"
+
+    types = [block_type(i) for i in range(num_blocks)]
+    period = next(p for p in range(1, num_blocks + 1)
+                  if num_blocks % p == 0 and types == types[:p] * (num_blocks // p))
+    spatial = f"{blocks}{types.index('spatial')}."
+    dictionary = f"{blocks}{types.index('dictionary')}.attn.dictionary"
+    kw = {
+        "scale": 2, "stem": stem, "num_in_ch": num_in_ch,
+        "num_out_ch": sd["upsampler.3.weight"].shape[0], "embed_dim": embed_dim,
+        "num_groups": num_groups, "depth_per_group": num_blocks // period,
+        "num_heads": sd[spatial + "attn.rel_pos_bias"].shape[0], "split_size": (10, 30),
+        "num_dict_tokens": sd[dictionary].shape[0], "group_block_pattern": types[:period],
+        "ffn_expansion_ratio": sd[blocks + "0.ffn.fc1.weight"].shape[0] / embed_dim,
+        "aim_reduction_ratio": embed_dim // sd[spatial + "inter.cg.1.weight"].shape[0],
+    }
+    if stem == "resize" and "pre.MetaResize" in sd:
+        # Legacy resize marker: [scale, B, C]. RD3 adds a kernel ID after scale.
+        _, *params = sd["pre.MetaResize"].tolist()
+        if len(params) == 2:
+            params.insert(0, 0)
+        kernel_id, p1, p2 = params
+        kernel = ("bicubic", "spline16", "spline36", "spline64", "lanczos")[int(kernel_id)]
+        if kernel == "lanczos":
+            kw.update(resize_kernel=kernel, lanczos_taps=int(p1))
+        elif kernel == "bicubic":
+            if abs(p1 - 1 / 3) < 1e-6 and abs(p2 - 1 / 3) < 1e-6:
+                # The checkpoint stores the recipe coefficients in float32.
+                p1 = p2 = 1 / 3
+            kw.update(resize_kernel=kernel, bicubic_b=p1, bicubic_c=p2)
+        else:
+            kw["resize_kernel"] = kernel
+    return kw
+
+
 # WSR presets (width, Halo attention): the registered factories carry the rest.
 _WSR_PRESETS = {(64, True): "wsr", (32, True): "wsr_compact", (32, False): "wsr_ultracompact",
                 (16, False): "wsr_superultracompact", (8, False): "wsr_mobile"}
@@ -613,6 +677,9 @@ def heart_kwargs(sd) -> dict:
     return kw
 
 
+_CHECKPOINT_VALUE_KEYS = {"MetaFDATRD3", "pre.MetaResize"}
+
+
 class _Shape:
     __slots__ = ("shape",)
 
@@ -626,7 +693,7 @@ def shapes_from_file(path: str) -> dict:
     if path.lower().endswith(".safetensors"):
         from safetensors import safe_open
         with safe_open(path, framework="np") as f:
-            return {k: (f.get_tensor(k) if k.endswith("MetaUpsample")
+            return {k: (f.get_tensor(k) if k.endswith("MetaUpsample") or k in _CHECKPOINT_VALUE_KEYS
                         else _Shape(f.get_slice(k).get_shape())) for k in f.keys()}
     import torch
     ck = torch.load(path, map_location="cpu", weights_only=False)
@@ -634,7 +701,7 @@ def shapes_from_file(path: str) -> dict:
         if isinstance(ck, dict) and isinstance(ck.get(key), dict):
             ck = ck[key]
             break
-    return {k: (v if k.endswith("MetaUpsample") else _Shape(v.shape))
+    return {k: (v if k.endswith("MetaUpsample") or k in _CHECKPOINT_VALUE_KEYS else _Shape(v.shape))
             for k, v in ck.items() if hasattr(v, "shape")}
 
 
@@ -644,7 +711,7 @@ _KWARGS = {"heart": "heart_kwargs", "nerve": "nerve_kwargs", "pulse": "pulse_kwa
            **dict.fromkeys(LSM_ARCHS, "lsm_kwargs"),
            "motsr": "motsr_kwargs",
            "wiresr": "wiresr_kwargs", "tfdat": "tfdat_kwargs", "tfdatv2": "tfdatv2_kwargs",
-           "fdat_rd": "fdat_rd_kwargs", "scunet_aaf6aa": "scunet_aaf6aa_kwargs",
+           "fdat_rd": "fdat_rd_kwargs", "fdat_rd3": "fdat_rd3_kwargs", "scunet_aaf6aa": "scunet_aaf6aa_kwargs",
            "wsr": "wsr_kwargs", "dual": "dual_kwargs", "spanf3": "spanf3_kwargs"}
 
 
@@ -676,6 +743,8 @@ def describe(path: str):
         return arch, wiresr_kwargs(sd)
     if arch == "fdat_rd":
         return arch, fdat_rd_kwargs(sd)
+    if arch == "fdat_rd3":
+        return arch, fdat_rd3_kwargs(sd)
     if arch == "tfdat":
         return arch, tfdat_kwargs(sd)
     if arch == "tfdatv2":
@@ -833,6 +902,15 @@ def build(arch: str, state_dict):
                     "FDAT-RD detected, but its architecture file is missing. Reinstall the app.",
                 ))
         kw = fdat_rd_kwargs(state_dict)
+    elif arch == "fdat_rd3":
+        try:
+            from traiNNer.archs.fdat_rd3_arch import FDATRD3 as factory
+        except ModuleNotFoundError as exc:
+            if exc.name != "traiNNer.archs.fdat_rd3_arch" or not __package__:
+                raise
+            # The converter can run before training or Quick Upscale copies custom archs.
+            from .custom_archs.fdat_rd3_arch import FDATRD3 as factory
+        kw = fdat_rd3_kwargs(state_dict)
     elif arch in ("tfdat", "tfdatv2"):
         # Both classes force strict=False in their own load_state_dict (to accept FDAT
         # pretrains) — check the key sets ourselves so a wrong rebuild never loads silently.
