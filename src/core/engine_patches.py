@@ -1463,6 +1463,180 @@ ENGINE_PATCHES: list[dict] = [
             "Adaptive D (D2): same EMA warm start at the first GAN loss.",
         ),
     },
+    {
+        # LMDB datasets (traiNNer-redux master could not read LMDB at all; found and
+        # tested with the app's LMDB Creator output, NeoSR-compatible layout).
+        "engine": "redux",
+        "path": 'traiNNer/data/data_util.py',
+        "old": (
+            '        with open(input_meta_file) as fin_input, open(gt_meta_file) as fin_gt:\n'
+            '            input_lmdb_keys = {line.split(".")[0] for line in fin_input}\n'
+            '            gt_lmdb_keys = {line.split(".")[0] for line in fin_gt}\n'
+        ),
+        "new": (
+            '        with open(input_meta_file) as fin_input, open(gt_meta_file) as fin_gt:\n'
+            '            # USRS: key = name before " (h,w,c)" minus the extension (names may hold dots)\n'
+            '            input_lmdb_keys = {line.rsplit(" (", 1)[0].rsplit(".", 1)[0] for line in fin_input if line.strip()}\n'
+            '            gt_lmdb_keys = {line.rsplit(" (", 1)[0].rsplit(".", 1)[0] for line in fin_gt if line.strip()}\n'
+        ),
+        "description": ('LMDB : clés lues correctement depuis meta_info (noms avec des points).', 'LMDB: keys read correctly from meta_info (names containing dots).'),
+    },
+    {
+        "engine": "redux",
+        "path": 'traiNNer/data/data_util.py',
+        "old": (
+            '            process_folder_pair,\n'
+            '            input_folders,\n'
+            '            gt_folders,\n'
+            '            input_key,\n'
+            '            gt_key,\n'
+        ),
+        "new": (
+            '            process_folder_pair,\n'
+            '            input_folders,\n'
+            '            gt_folders,\n'
+            '            # USRS: one key per folder (map() iterated over the letters of "lq"/"gt")\n'
+            '            [input_key] * len(input_folders),\n'
+            '            [gt_key] * len(gt_folders),\n'
+        ),
+        "description": ('LMDB : chemins appariés lq_path/gt_path (au lieu de l_path/g_path).', 'LMDB: paired keys lq_path/gt_path (instead of l_path/g_path).'),
+    },
+    {
+        "engine": "redux",
+        "path": 'traiNNer/data/paired_image_dataset.py',
+        "old": (
+            '            self.io_backend_opt["db_paths"] = [self.lq_folder, self.gt_folder]\n'
+        ),
+        "new": (
+            '            # USRS: one .lmdb per role (the folder lists were passed as one path)\n'
+            '            if len(self.lq_folder) != 1 or len(self.gt_folder) != 1:\n'
+            '                raise ValueError(\n'
+            '                    "LMDB: use exactly one dataroot_lq and one dataroot_gt .lmdb per dataset."\n'
+            '                )\n'
+            '            self.io_backend_opt["db_paths"] = [self.lq_folder[0], self.gt_folder[0]]\n'
+        ),
+        "description": ('LMDB apparié : une base .lmdb par rôle, chemins corrects.', 'LMDB paired: one .lmdb per role, correct paths.'),
+    },
+    {
+        "engine": "redux",
+        "path": 'traiNNer/data/paired_image_dataset.py',
+        "old": (
+            '        vips_img_gt = self._read_image(gt_path)\n'
+            '        vips_img_lq = self._read_image(lq_path)\n'
+        ),
+        "new": (
+            '        if self.io_backend_opt["type"] == "lmdb":\n'
+            '            # USRS: LMDB holds encoded images under the keys, not file paths\n'
+            '            vips_img_gt = pyvips.Image.new_from_buffer(self.file_client.get(gt_path, "gt"), "")\n'
+            '            vips_img_lq = pyvips.Image.new_from_buffer(self.file_client.get(lq_path, "lq"), "")\n'
+            '            vips_img_gt = vips_img_gt.icc_transform("srgb", depth=16 if vips_img_gt.format in ("ushort", "short") else 8)\n'
+            '            vips_img_lq = vips_img_lq.icc_transform("srgb", depth=16 if vips_img_lq.format in ("ushort", "short") else 8)\n'
+            '        else:\n'
+            '            vips_img_gt = self._read_image(gt_path)\n'
+            '            vips_img_lq = self._read_image(lq_path)\n'
+        ),
+        "description": ('LMDB apparié : images décodées depuis la base.', 'LMDB paired: images decoded from the database.'),
+    },
+    {
+        "engine": "redux",
+        "path": 'traiNNer/data/realesrgan_dataset.py',
+        "old": (
+            '                with open(osp.join(folder, "meta_info.txt")) as fin:\n'
+            '                    self.paths.extend([line.split(".")[0] for line in fin])\n'
+        ),
+        "new": (
+            '                with open(osp.join(folder, "meta_info.txt")) as fin:\n'
+            '                    # USRS: same key rule as the paired reader (names may hold dots)\n'
+            '                    self.paths.extend([line.rsplit(" (", 1)[0].rsplit(".", 1)[0] for line in fin if line.strip()])\n'
+        ),
+        "description": ('LMDB OTF : clés lues correctement depuis meta_info.', 'LMDB OTF: keys read correctly from meta_info.'),
+    },
+    {
+        "engine": "redux",
+        "path": 'traiNNer/data/realesrgan_dataset.py',
+        "old": (
+            '            self.file_client = FileClient(\n'
+            '                self.io_backend_opt.pop("type"), **self.io_backend_opt\n'
+            '            )\n'
+        ),
+        "new": (
+            '            # USRS: copy, "type" must stay for the LMDB read below\n'
+            '            _usrs_io = dict(self.io_backend_opt)\n'
+            '            self.file_client = FileClient(_usrs_io.pop("type"), **_usrs_io)\n'
+        ),
+        "description": ('LMDB OTF : le type de backend reste disponible.', 'LMDB OTF: the backend type stays available.'),
+    },
+    {
+        "engine": "redux",
+        "path": 'traiNNer/data/realesrgan_dataset.py',
+        "old": (
+            '        vips_img_gt = vipsimfrompath(gt_path)\n'
+        ),
+        "new": (
+            '        if self.io_backend_opt["type"] == "lmdb":\n'
+            '            # USRS: LMDB holds encoded images under the keys, not file paths\n'
+            '            vips_img_gt = pyvips.Image.new_from_buffer(self.file_client.get(gt_path, "gt"), "")\n'
+            '            vips_img_gt = vips_img_gt.icc_transform("srgb", depth=16 if vips_img_gt.format in ("ushort", "short") else 8)\n'
+            '        else:\n'
+            '            vips_img_gt = vipsimfrompath(gt_path)\n'
+        ),
+        "description": ('LMDB OTF : image GT décodée depuis la base.', 'LMDB OTF: GT image decoded from the database.'),
+    },
+    {
+        "engine": "redux",
+        "path": 'traiNNer/models/sr_model.py',
+        "old": (
+            '                        if matching_root is None:\n'
+            '                            raise ValueError(\n'
+            '                                f"The lq_path {lq_path} does not match any of the provided dataroot_lq paths."\n'
+            '                            )\n'
+            '\n'
+            '                        save_img_dir = osp.join(\n'
+            '                            self.opt.path.visualization,\n'
+            '                            osp.relpath(\n'
+            '                                osp.splitext(lq_path)[0],\n'
+            '                                matching_root,\n'
+            '                            ),\n'
+            '                        )\n'
+        ),
+        "new": (
+            '                        if matching_root is None and (\n'
+            '                            dataloader.dataset.opt.io_backend or {}\n'
+            '                        ).get("type") == "lmdb":\n'
+            '                            # USRS: LMDB validation, lq_path is the database key (no folder, no extension)\n'
+            '                            save_img_dir = osp.join(self.opt.path.visualization, lq_path)\n'
+            '                        else:\n'
+            '                            if matching_root is None:\n'
+            '                                raise ValueError(\n'
+            '                                    f"The lq_path {lq_path} does not match any of the provided dataroot_lq paths."\n'
+            '                                )\n'
+            '\n'
+            '                            save_img_dir = osp.join(\n'
+            '                                self.opt.path.visualization,\n'
+            '                                osp.relpath(\n'
+            '                                    osp.splitext(lq_path)[0],\n'
+            '                                    matching_root,\n'
+            '                                ),\n'
+            '                            )\n'
+        ),
+        "description": ('LMDB validation : images sauvées sous le nom de la clé.', 'LMDB validation: images saved under the key name.'),
+    },
+    {
+        "engine": "redux",
+        "path": 'traiNNer/models/sr_model.py',
+        "old": (
+            '                    if not os.path.exists(lr_img_target_path):\n'
+            '                        shutil.copy(val_data["lq_path"][0], lr_img_target_path)\n'
+        ),
+        "new": (
+            '                    if not os.path.exists(lr_img_target_path):\n'
+            '                        if os.path.isfile(val_data["lq_path"][0]):\n'
+            '                            shutil.copy(val_data["lq_path"][0], lr_img_target_path)\n'
+            '                        else:  # USRS: LMDB key, not a file: write the LQ tensor\n'
+            '                            imwrite(tensor2img(val_data["lq"]), lr_img_target_path)\n'
+        ),
+        "description": ('LMDB validation : image LR écrite depuis le tenseur.', 'LMDB validation: LR image written from the tensor.'),
+    },
 ]
 
 

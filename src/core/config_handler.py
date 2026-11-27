@@ -31,21 +31,15 @@ def redux_lmdb_error(data: dict) -> str | None:
             "TraiNNer-Redux exige des dossiers de frames pour les datasets Séquence.",
             "TraiNNer-Redux requires frame folders for sequence datasets.",
         )
-    if train_lmdb:
-        if is_otf:
+    # traiNNer-redux reads LMDB through the USRS engine patches (data_util /
+    # paired_image_dataset / realesrgan_dataset): one .lmdb per role.
+    for key in ("dataroot_gt", "dataroot_lq", "val_gt", "val_lq"):
+        v = data.get(key)
+        if isinstance(v, (list, tuple)) and len(v) > 1 and any(is_lmdb_path(x) for x in v):
             return tr(
-                "La lecture LMDB de l’entraînement OTF est cassée dans traiNNer-redux (bb66bb8c). Choisissez un dossier d’images pour Train GT.",
-                "OTF training LMDB reads are broken in traiNNer-redux (bb66bb8c). Choose an image folder for Train GT.",
+                "LMDB : un seul dossier .lmdb par rôle (GT, LQ) avec TraiNNer-Redux.",
+                "LMDB: only one .lmdb folder per role (GT, LQ) with TraiNNer-Redux.",
             )
-        return tr(
-            "La lecture LMDB de l’entraînement apparié est cassée dans traiNNer-redux (bb66bb8c). Choisissez des dossiers d’images pour Train GT et LQ.",
-            "Paired training LMDB reads are broken in traiNNer-redux (bb66bb8c). Choose image folders for Train GT and LQ.",
-        )
-    if val_lmdb:
-        return tr(
-            "La lecture LMDB de la validation appariée est cassée dans traiNNer-redux (bb66bb8c). Choisissez des dossiers d’images pour Val GT et LQ.",
-            "Paired validation LMDB reads are broken in traiNNer-redux (bb66bb8c). Choose image folders for Val GT and LQ.",
-        )
     return None
 
 
@@ -1099,8 +1093,7 @@ class ConfigHandler:
             is_sequence = _ds_mode == "sequence"
             val_enabled = safe_bool("val_enabled", True)
 
-            # On bb66bb8c, paired train/val still build invalid LMDB paths and OTF
-            # still treats LMDB keys as filenames. Disabled validation never opens its roots.
+            # LMDB: read through the USRS engine patches; sequence datasets need folders.
             lmdb_error = redux_lmdb_error(data)
             if lmdb_error:
                 return False, lmdb_error
@@ -1933,6 +1926,12 @@ class ConfigHandler:
                 config.update(custom)
                 config["datasets"]["train"].update(kernels)
 
+            # LMDB dataroots (Tools > LMDB Creator) need the lmdb io_backend
+            for _ds in (config.get("datasets") or {}).values():
+                if isinstance(_ds, dict) and any(
+                        is_lmdb_path(x) for k in ("dataroot_gt", "dataroot_lq")
+                        for x in (_ds.get(k) if isinstance(_ds.get(k), list) else [_ds.get(k)])):
+                    _ds["io_backend"] = {"type": "lmdb"}
             if _return_cfg:
                 return config
 
