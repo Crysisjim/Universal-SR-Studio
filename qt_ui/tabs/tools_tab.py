@@ -149,6 +149,8 @@ class ToolsTab(QWidget):
             self.stack.addWidget(page)
             if key == "met" and hasattr(page, "compareRequested"):
                 page.compareRequested.connect(self._show_checkpoint_preview)
+            if key == "descale" and hasattr(page, "lqGeneratorRequested"):
+                page.lqGeneratorRequested.connect(lambda: self._show("gen"))
         nl.addStretch(1)
 
         root.addWidget(nav)

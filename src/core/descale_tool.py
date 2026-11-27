@@ -437,8 +437,9 @@ def descale_rgb(
 
     y, cb, cr = rgb_to_ycbcr(arr)
     y_d = descale(y, width, height, kernel=kernel, clip=False, **kernel_params)
-    cb_d = resize_float(cb[:, :, None], (width, height))[:, :, 0]
-    cr_d = resize_float(cr[:, :, None], (width, height))[:, :, 0]
+    # OpenCV returns a 2D plane for one channel, while Pillow keeps the channel axis.
+    cb_d = resize_float(cb[:, :, None], (width, height)).reshape(height, width)
+    cr_d = resize_float(cr[:, :, None], (width, height)).reshape(height, width)
     return ycbcr_to_rgb(y_d, cb_d, cr_d)
 
 
