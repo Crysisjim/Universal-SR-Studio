@@ -509,6 +509,8 @@ class ConfigTab(QWidget):
         if _saved:
             e.setText(_saved)
         e.editingFinished.connect(lambda ed=e, k=key: self.settings.set(f"cfg_path_{k}", ed.text()))
+        if key in self._DATASET_PATH_KEYS:
+            e.textChanged.connect(self._schedule_vram)
         grid.addWidget(e, r, 1)
         b = QPushButton("…"); b.setFixedWidth(40)
         if tooltip:
@@ -980,8 +982,8 @@ class ConfigTab(QWidget):
                    tooltip=tr("Dossier HQ utilisé pour la validation (calcul PSNR/SSIM pendant l'entraînement). Doit être séparé du dataset d'entraînement.",
                               "HQ folder used for validation (PSNR/SSIM computed during training). Should be separate from the training dataset."))
         self._path(g, 2, "val_lq", "Val LQ (Optionnel)",
-                   tooltip=tr("Dossier LQ apparié à Val HQ (mode paired uniquement). En mode otf/bicubic, laisse vide — les LQ de validation sont générées automatiquement.",
-                              "LQ folder paired with Val HQ (paired mode only). In otf/bicubic mode, leave empty — validation LQs are generated automatically."))
+                   tooltip=tr("Dataset LQ apparié à Val HQ, y compris si l’entraînement utilise OTF ou bicubic. Avec NeoSR, les deux chemins de validation peuvent être des bases .lmdb.",
+                              "LQ dataset paired with Val HQ, including when training uses OTF or bicubic. With NeoSR, both validation paths can be .lmdb databases."))
         self._path(g, 3, "dataroot_lq", "Train LQ (Optionnel)",
                    tooltip=tr("Dossier LQ apparié à Train HQ (mode paired uniquement). En mode otf/bicubic, laisse vide — les LQ d'entraînement sont générées à la volée.",
                               "LQ folder paired with Train HQ (paired mode only). In otf/bicubic mode, leave empty — training LQs are generated on the fly."))
@@ -1788,9 +1790,10 @@ class ConfigTab(QWidget):
                                 tr("Configurez d'abord un dossier Train HQ (GT) valide dans l'onglet Datasets.",
                                    "First set a valid Train HQ (GT) folder in the Datasets tab."))
             return
-        exts = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
         try:
-            n = sum(1 for f in os.listdir(folder) if os.path.splitext(f)[1].lower() in exts)
+            from src.core.dataset_paths import count_dataset_images
+
+            n = count_dataset_images(folder)
             self.ai_ctx_ds_size.setText(f"{n} images")
         except Exception as e:
             QMessageBox.critical(self, "Auto-detect", str(e))
@@ -2843,6 +2846,12 @@ class ConfigTab(QWidget):
             return number(config, f"weight_{key}", 1.0)
 
         alerts = []
+        if is_redux:
+            from src.core.config_handler import redux_lmdb_error
+
+            lmdb_error = redux_lmdb_error(data)
+            if lmdb_error:
+                alerts.append(lmdb_error)
         batch = int(number(data, "batch_size", 4))
         accum = int(number(data, "accumulate", number(data, "accum_iter", 1)))
         if batch * accum < 32:

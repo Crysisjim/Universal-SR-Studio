@@ -296,10 +296,14 @@ class LMDBPage(QWidget):
         self.settings = settings; self.proc = None; self._tmp = None
         v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(8)
         t = QLabel(tr("Créateur LMDB", "LMDB Creator")); t.setObjectName("title"); v.addWidget(t)
-        v.addWidget(QLabel(tr("Optimise un dataset pour la vitesse de lecture (LMDB). Lu par NeoSR (mode paired, GT et LQ en .lmdb) ;\n"
-                              "traiNNer-redux ne sait pas lire les bases LMDB.",
-                              "Optimizes a dataset for read speed (LMDB). Read by NeoSR (paired mode, GT and LQ as .lmdb);\n"
-                              "traiNNer-redux cannot read LMDB databases.")))
+        hint = QLabel(tr(
+            "NeoSR accepte GT et LQ en .lmdb pour l’entraînement apparié et la validation, et GT seul en OTF.\n"
+            "Avec traiNNer-redux (bb66bb8c), utilisez des dossiers d’images pour ces trois modes.",
+            "NeoSR accepts GT and LQ .lmdb for paired training and validation, and GT alone for OTF.\n"
+            "With traiNNer-redux (bb66bb8c), use image folders for all three modes.",
+        ))
+        hint.setWordWrap(True)
+        v.addWidget(hint)
         g = QGridLayout(); v.addLayout(g)
         self.src = _row(self, g, 0, tr("Source images :", "Source images:"), folder=True)
         self.src.setToolTip(tr("Dossier d'images à empaqueter dans la base LMDB.", "Image folder to package into the LMDB database."))

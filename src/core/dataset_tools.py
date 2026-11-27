@@ -7,6 +7,7 @@ from uuid import uuid4
 from PIL import Image
 from concurrent.futures import ThreadPoolExecutor
 
+from src.core.dataset_paths import is_lmdb_path, lmdb_image_sizes
 from src.core.translations import script_tr as tr
 
 class DatasetTools:
@@ -73,6 +74,10 @@ class DatasetTools:
         """Checks that every image decodes (recursive), and with lq_folder_path that every
         HR image has its LQ (same name, any extension) with an integer HR/LQ ratio."""
         t = self._t
+        if is_lmdb_path(folder_path) or is_lmdb_path(lq_folder_path):
+            self.log(t("Pour vérifier l’intégrité des images LMDB, sélectionnez les dossiers d’images sources.",
+                       "To check the integrity of LMDB images, select the source image folders."), callback)
+            return
         if not os.path.exists(folder_path):
             self.log(t("[ERREUR] Le dossier n'existe pas.", "[ERROR] The folder does not exist."), callback)
             return
@@ -246,6 +251,9 @@ def _phase_shift(gt, upscaled, limit=512):
 
 
 def _dataset_roots(gt, lq):
+    if is_lmdb_path(gt) or is_lmdb_path(lq):
+        raise ValueError(tr("Le classement et le déplacement des paires nécessitent des dossiers d’images.",
+                            "Ranking and moving pairs require image folders."))
     roots = Path(gt).resolve(strict=True), Path(lq).resolve(strict=True)
     a, b = roots
     if (a == b or a in b.parents or b in a.parents
@@ -411,31 +419,47 @@ def val_scale_mismatch(gt_dirs, lq_dirs, scale, sample=8):
     GT size before PSNR/SSIM, so the metrics (and the automatic GAN start) no
     longer measure the upscale. Returns up to `sample` mismatches as
     (name, (gt_w, gt_h), (lq_w, lq_h)); empty when the set is fine, scale <= 1,
-    or the folders cannot be read."""
+    or the folders or LMDB metadata cannot be read."""
     try:
         scale = int(scale)
     except (TypeError, ValueError):
         return []
     if scale <= 1:
         return []
-    gt_dirs = [gt_dirs] if isinstance(gt_dirs, str) else list(gt_dirs or [])
-    lq_dirs = [lq_dirs] if isinstance(lq_dirs, str) else list(lq_dirs or [])
+    gt_dirs = [gt_dirs] if isinstance(gt_dirs, (str, os.PathLike)) else list(gt_dirs or [])
+    lq_dirs = [lq_dirs] if isinstance(lq_dirs, (str, os.PathLike)) else list(lq_dirs or [])
     tools = DatasetTools()
-    gts, lqs = {}, {}
-    for d in gt_dirs:
-        if d and os.path.isdir(d):
-            gts.update(tools._list_images(d))
-    for d in lq_dirs:
-        if d and os.path.isdir(d):
-            lqs.update(tools._list_images(d))
+
+    def collect(roots):
+        entries = {}
+        for root in roots:
+            if is_lmdb_path(root):
+                try:
+                    sizes = lmdb_image_sizes(root)
+                except (OSError, UnicodeError):
+                    continue
+                entries.update((os.path.splitext(name)[0], (name, size)) for name, size in sizes.items())
+            elif root and os.path.isdir(root):
+                entries.update((stem, (os.path.basename(path), path))
+                               for stem, path in tools._list_images(root).items())
+        return entries
+
+    def image_size(source):
+        if isinstance(source, tuple):
+            return source
+        with Image.open(source) as image:
+            return image.size
+
+    gts, lqs = collect(gt_dirs), collect(lq_dirs)
     bad = []
     for stem in sorted(set(gts) & set(lqs))[:sample]:
+        name, gt_source = gts[stem]
+        _, lq_source = lqs[stem]
         try:
-            with Image.open(gts[stem]) as g, Image.open(lqs[stem]) as l:
-                gw, gh = g.size
-                lw, lh = l.size
+            gw, gh = image_size(gt_source)
+            lw, lh = image_size(lq_source)
         except Exception:
             continue
         if abs(lw * scale - gw) > scale or abs(lh * scale - gh) > scale:
-            bad.append((os.path.basename(gts[stem]), (gw, gh), (lw, lh)))
+            bad.append((name, (gw, gh), (lw, lh)))
     return bad

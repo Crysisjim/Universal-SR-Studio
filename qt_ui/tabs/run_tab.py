@@ -737,14 +737,15 @@ class RunTab(QWidget):
             # epochs from dataset image count
             dataset_line = ""
             try:
+                from src.core.dataset_paths import count_dataset_images
+
                 gt = tds.get("dataroot_gt", [])
                 gt = [gt] if isinstance(gt, str) else (gt or [])
-                ext = {".png", ".jpg", ".jpeg", ".bmp", ".tif", ".tiff", ".webp"}
-                n = sum(1 for d in gt if d and os.path.isdir(d)
-                        for fn in os.scandir(d) if fn.is_file() and os.path.splitext(fn.name)[1].lower() in ext)
+                n = sum(count_dataset_images(d) for d in gt if d and os.path.isdir(d))
                 if n > 0:
                     epochs = max(1, round(total_iter * batch * max(1, accum) / n))
-                    dataset_line = f"Dataset train : {n} images → ~{epochs} epochs\n"
+                    dataset_line = tr(f"Dataset d’entraînement · {n} images → ~{epochs} époques\n",
+                                      f"Training dataset · {n} images → ~{epochs} epochs\n")
             except Exception:
                 pass
             msg = format_estimation_message(est) if est else ""
