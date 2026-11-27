@@ -48,34 +48,6 @@ ENGINE_PATCHES: list[dict] = [
     },
     {
         "engine": "redux",
-        "path": "train.py",
-        "old": (
-            '    if opt.fast_matmul:\n'
-            '        torch.set_float32_matmul_precision("high")\n'
-            '        torch.backends.cuda.matmul.fp32_precision = "tf32"\n'
-        ),
-        "new": (
-            '    if opt.fast_matmul:\n'
-            '        torch.set_float32_matmul_precision("high")\n'
-            '        # PyTorch >=2.7 exposes the new fp32_precision API; older versions only\n'
-            '        # have the deprecated allow_tf32 flags. Try the new API first and fall\n'
-            '        # back so this doesn\'t crash with AttributeError: Unknown attribute\n'
-            '        # fp32_precision on PyTorch versions that don\'t implement it yet.\n'
-            '        try:\n'
-            '            torch.backends.cuda.matmul.fp32_precision = "tf32"\n'
-            '            torch.backends.cudnn.conv.fp32_precision = "tf32"\n'
-            '        except AttributeError:\n'
-            '            torch.backends.cuda.matmul.allow_tf32 = True\n'
-            '            torch.backends.cudnn.allow_tf32 = True\n'
-        ),
-        "description": (
-            "train.py hardcoded the new-only torch.backends.cuda.matmul.fp32_precision "
-            "API -> AttributeError: Unknown attribute fp32_precision on PyTorch versions "
-            "that don't implement it yet. Try new API, fall back to allow_tf32."
-        ),
-    },
-    {
-        "engine": "redux",
         "path": "traiNNer/models/base_model.py",
         "old": (
             '        for i, scheduler in enumerate(self.schedulers):\n'
@@ -248,22 +220,148 @@ ENGINE_PATCHES: list[dict] = [
         ),
     },
     {
-        "engine": "redux",
+        "engine": 'redux',
         "path": 'traiNNer/models/sr_model.py',
-        "old": '            self.net_d = None\n            if self.has_gan:\n                if self.opt.train.optim_d is None:\n                    raise ValueError(\n                        "GAN loss requires discriminator optimizer (optim_d). Define optim_d or disable GAN loss."\n                    )\n                if self.opt.network_d is None:\n                    raise ValueError(\n                        "GAN loss requires discriminator network (network_d). Define network_d or disable GAN loss."\n                    )\n                else:\n                    self.net_d = build_network(self.opt.network_d)\n                    # load pretrained models\n                    if self.opt.path.pretrain_network_d is not None:\n                        self.load_network(\n                            self.net_d,\n                            self.opt.path.pretrain_network_d,\n                            self.opt.path.strict_load_d,\n                            self.opt.path.param_key_d,\n                        )\n                    self.net_d = self.model_to_device(self.net_d)\n\n            self.losses = {}\n\n            self.ema_decay = 0\n            self.net_g_ema: EMA | None = None\n\n            self.optimizer_g: Optimizer | None = None\n            self.optimizer_d: Optimizer | None = None\n\n            self.init_training_settings()\n',
-        "new": '            self.net_d = None\n            if self.has_gan:\n                if self.opt.train.optim_d is None:\n                    raise ValueError(\n                        "GAN loss requires discriminator optimizer (optim_d). Define optim_d or disable GAN loss."\n                    )\n                if self.opt.network_d is None:\n                    raise ValueError(\n                        "GAN loss requires discriminator network (network_d). Define network_d or disable GAN loss."\n                    )\n                else:\n                    self.net_d = build_network(self.opt.network_d)\n                    # load pretrained models\n                    if self.opt.path.pretrain_network_d is not None:\n                        self.load_network(\n                            self.net_d,\n                            self.opt.path.pretrain_network_d,\n                            self.opt.path.strict_load_d,\n                            self.opt.path.param_key_d,\n                        )\n                    self.net_d = self.model_to_device(self.net_d)\n\n            # Optional second discriminator (network_d2). Generic 2-discriminator\n            # support: any pair among the registered discriminators can be trained\n            # simultaneously, each with its own loss (gan_opt2) and optimizer\n            # (optim_d2), combined into the generator loss as a weighted sum (each\n            # discriminator keeps its own gan_opt(.2).loss_weight, so the "relative\n            # weight" between D1 and D2 is just the ratio of those two existing\n            # fields -- no separate combination-weight field was needed).\n            self.has_gan2 = False\n            gan_opt2 = self.opt.train.gan_opt2\n            if gan_opt2 and gan_opt2.get("loss_weight", 0) != 0:\n                self.has_gan2 = True\n\n            self.net_d2 = None\n            if self.has_gan2:\n                if self.opt.network_d is None:\n                    raise ValueError(\n                        "network_d2 requires network_d to also be defined (network_d2 is a *second*, additional discriminator)."\n                    )\n                if self.opt.train.optim_d2 is None:\n                    raise ValueError(\n                        "GAN loss for the second discriminator requires optim_d2. Define optim_d2 or disable gan_opt2."\n                    )\n                if self.opt.network_d2 is None:\n                    raise ValueError(\n                        "gan_opt2 requires discriminator network (network_d2). Define network_d2 or disable gan_opt2."\n                    )\n                else:\n                    self.net_d2 = build_network(self.opt.network_d2)\n                    if self.opt.path.pretrain_network_d2 is not None:\n                        self.load_network(\n                            self.net_d2,\n                            self.opt.path.pretrain_network_d2,\n                            self.opt.path.strict_load_d2,\n                            self.opt.path.param_key_d2,\n                        )\n                    self.net_d2 = self.model_to_device(self.net_d2)\n\n            self.losses = {}\n\n            self.ema_decay = 0\n            self.net_g_ema: EMA | None = None\n\n            self.optimizer_g: Optimizer | None = None\n            self.optimizer_d: Optimizer | None = None\n            self.optimizer_d2: Optimizer | None = None\n\n            # Independent adaptive-D state for the second discriminator (see\n            # adaptive_d design note in redux_options.py::TrainOptions). D1\'s\n            # self.l_g_gan_ema lives in BaseModel.__init__.\n            self.l_g_gan_ema2 = torch.tensor(0.0, device=self.device)\n            self._d_optim_idx: int | None = None\n            self._d2_optim_idx: int | None = None\n\n            self.init_training_settings()\n',
-        "description": (
-            '2-discriminator support: construct optional net_d2 (mirrors net_d construction/pretrain-load/model_to_device), track its own optimizer slot and adaptive-D EMA state.'
+        "old": (
+            '                    self.net_d = self.model_to_device(self.net_d)\n'
+            '\n'
+            '            self.losses = {}\n'
+            '\n'
+            '            self.ema_decay = 0\n'
+            '            self.net_g_ema: EMA | None = None\n'
+            '\n'
+            '            self.optimizer_g: Optimizer | None = None\n'
+            '            self.optimizer_d: Optimizer | None = None\n'
+            '\n'
+            '            self.init_training_settings()\n'
         ),
+        "new": (
+            '                    self.net_d = self.model_to_device(self.net_d)\n'
+            '\n'
+            '            # Optional second discriminator (network_d2). Generic 2-discriminator\n'
+            '            # support: any pair among the registered discriminators can be trained\n'
+            '            # simultaneously, each with its own loss (gan_opt2) and optimizer\n'
+            '            # (optim_d2), combined into the generator loss as a weighted sum (each\n'
+            '            # discriminator keeps its own gan_opt(.2).loss_weight, so the "relative\n'
+            '            # weight" between D1 and D2 is just the ratio of those two existing\n'
+            '            # fields -- no separate combination-weight field was needed).\n'
+            '            self.has_gan2 = False\n'
+            '            gan_opt2 = self.opt.train.gan_opt2\n'
+            '            if gan_opt2 and gan_opt2.get("loss_weight", 0) != 0:\n'
+            '                self.has_gan2 = True\n'
+            '\n'
+            '            self.net_d2 = None\n'
+            '            if self.has_gan2:\n'
+            '                if self.opt.network_d is None:\n'
+            '                    raise ValueError(\n'
+            '                        "network_d2 requires network_d to also be defined (network_d2 is a *second*, additional discriminator)."\n'
+            '                    )\n'
+            '                if self.opt.train.optim_d2 is None:\n'
+            '                    raise ValueError(\n'
+            '                        "GAN loss for the second discriminator requires optim_d2. Define optim_d2 or disable gan_opt2."\n'
+            '                    )\n'
+            '                if self.opt.network_d2 is None:\n'
+            '                    raise ValueError(\n'
+            '                        "gan_opt2 requires discriminator network (network_d2). Define network_d2 or disable gan_opt2."\n'
+            '                    )\n'
+            '                else:\n'
+            '                    self.net_d2 = build_network(self.opt.network_d2)\n'
+            '                    if self.opt.path.pretrain_network_d2 is not None:\n'
+            '                        self.load_network(\n'
+            '                            self.net_d2,\n'
+            '                            self.opt.path.pretrain_network_d2,\n'
+            '                            self.opt.path.strict_load_d2,\n'
+            '                            self.opt.path.param_key_d2,\n'
+            '                        )\n'
+            '                    self.net_d2 = self.model_to_device(self.net_d2)\n'
+            '\n'
+            '            self.losses = {}\n'
+            '\n'
+            '            self.ema_decay = 0\n'
+            '            self.net_g_ema: EMA | None = None\n'
+            '\n'
+            '            self.optimizer_g: Optimizer | None = None\n'
+            '            self.optimizer_d: Optimizer | None = None\n'
+            '            self.optimizer_d2: Optimizer | None = None\n'
+            '\n'
+            '            # Independent adaptive-D state for the second discriminator (see\n'
+            "            # adaptive_d design note in redux_options.py::TrainOptions). D1's\n"
+            '            # self.l_g_gan_ema lives in BaseModel.__init__.\n'
+            '            self.l_g_gan_ema2 = torch.tensor(0.0, device=self.device)\n'
+            '            self._d_optim_idx: int | None = None\n'
+            '            self._d2_optim_idx: int | None = None\n'
+            '\n'
+            '            self.init_training_settings()\n'
+        ),
+        "description": '2-discriminator support: construct optional net_d2 (mirrors net_d construction/pretrain-load/model_to_device), track its own optimizer slot and adaptive-D EMA state.',
     },
     {
-        "engine": "redux",
+        "engine": 'redux',
         "path": 'traiNNer/models/sr_model.py',
-        "old": '        self.net_g.train()\n        if self.net_d is not None:\n            self.net_d.train()\n\n        train_opt = self.opt.train\n        assert train_opt is not None\n\n        logger = get_root_logger()\n\n        enable_gradscaler = self.use_amp and not self.opt.amp_bf16\n\n        self.scaler_g = GradScaler(enabled=enable_gradscaler, device="cuda")\n        self.scaler_d = GradScaler(enabled=enable_gradscaler, device="cuda")\n',
-        "new": '        self.net_g.train()\n        if self.net_d is not None:\n            self.net_d.train()\n        if self.net_d2 is not None:\n            self.net_d2.train()\n\n        train_opt = self.opt.train\n        assert train_opt is not None\n\n        logger = get_root_logger()\n\n        enable_gradscaler = self.use_amp and not self.opt.amp_bf16\n\n        self.scaler_g = GradScaler(enabled=enable_gradscaler, device="cuda")\n        self.scaler_d = GradScaler(enabled=enable_gradscaler, device="cuda")\n        self.scaler_d2 = GradScaler(enabled=enable_gradscaler, device="cuda")\n',
-        "description": (
-            "2-discriminator support: put net_d2 in train() mode and give it its own AMP GradScaler (scaler_d2), independent from net_d's scaler_d."
+        "old": (
+            '        if self.net_d is not None:\n'
+            '            self.net_d.train()\n'
+            '\n'
+            '        if self.sync_grads_in_step:\n'
         ),
+        "new": (
+            '        if self.net_d is not None:\n'
+            '            self.net_d.train()\n'
+            '        if self.net_d2 is not None:\n'
+            '            self.net_d2.train()\n'
+            '\n'
+            '        if self.sync_grads_in_step:\n'
+        ),
+        "description": '2-discriminator support: put net_d2 in train() mode.',
+    },
+    {
+        "engine": 'redux',
+        "path": 'traiNNer/models/sr_model.py',
+        "old": (
+            '                    for net in (self.net_g, self.net_d)\n'
+            '                    if net is not None\n'
+        ),
+        "new": (
+            '                    for net in (self.net_g, self.net_d, self.net_d2)\n'
+            '                    if net is not None\n'
+        ),
+        "description": '2-discriminator support: multi-GPU gradient sync also covers net_d2.',
+    },
+    {
+        "engine": 'redux',
+        "path": 'traiNNer/models/sr_model.py',
+        "old": '        self.scaler_d = make_grad_scaler(self.use_loss_scaling, self.device.type)\n',
+        "new": (
+            '        self.scaler_d = make_grad_scaler(self.use_loss_scaling, self.device.type)\n'
+            '        self.scaler_d2 = make_grad_scaler(self.use_loss_scaling, self.device.type)\n'
+        ),
+        "description": '2-discriminator support: own GradScaler for net_d2 (scaler_d2).',
+    },
+    {
+        "engine": 'redux',
+        "path": 'traiNNer/models/sr_model.py',
+        "old": (
+            '            if self.net_d is not None:\n'
+            '                self.grad_sync.sync_buffers(self.get_bare_model(self.net_d))\n'
+        ),
+        "new": (
+            '            if self.net_d is not None:\n'
+            '                self.grad_sync.sync_buffers(self.get_bare_model(self.net_d))\n'
+            '            if self.net_d2 is not None:\n'
+            '                self.grad_sync.sync_buffers(self.get_bare_model(self.net_d2))\n'
+        ),
+        "description": '2-discriminator support: multi-GPU buffer sync also covers net_d2.',
+    },
+    {
+        "engine": 'redux',
+        "path": 'traiNNer/models/sr_model.py',
+        "old": 'UPDATE_LOG_KEYS = frozenset({"grad_norm_g", "scale_g", "grad_norm_d", "scale_d"})\n',
+        "new": (
+            'UPDATE_LOG_KEYS = frozenset(\n'
+            '    {"grad_norm_g", "scale_g", "grad_norm_d", "scale_d", "grad_norm_d2", "scale_d2"}\n'
+            ')\n'
+        ),
+        "description": '2-discriminator support: grad_norm_d2 / scale_d2 logged per update like D1.',
     },
     {
         "engine": "redux",
@@ -293,23 +391,163 @@ ENGINE_PATCHES: list[dict] = [
         ),
     },
     {
-        "engine": "redux",
+        "engine": 'redux',
         "path": 'traiNNer/models/sr_model.py',
-        "old": '                    if label == "l_g_gan":\n                        assert self.net_d is not None\n                        fake_g_pred = self.net_d(self.output)\n                        l_g_loss = loss(fake_g_pred, True, is_disc=False)\n\n                        if self.adaptive_d:\n                            l_g_gan_ema = (\n                                self.adaptive_d_ema_decay * self.l_g_gan_ema\n                                + (1 - self.adaptive_d_ema_decay) * l_g_loss.detach()\n                            )\n\n                            if (\n                                l_g_gan_ema\n                                > self.l_g_gan_ema * self.adaptive_d_threshold\n                            ):\n                                skip_d_update = True\n                                self.optimizers_skipped[1] = True\n                                # print(current_iter, "skip_d_update")\n\n                            self.l_g_gan_ema = l_g_gan_ema\n\n                    elif label == "l_g_ldl":\n',
-        "new": '                    if label == "l_g_gan":\n                        assert self.net_d is not None\n                        fake_g_pred = self.net_d(self.output)\n                        l_g_loss = loss(fake_g_pred, True, is_disc=False)\n\n                        if self.adaptive_d:\n                            l_g_gan_ema = (\n                                self.adaptive_d_ema_decay * self.l_g_gan_ema\n                                + (1 - self.adaptive_d_ema_decay) * l_g_loss.detach()\n                            )\n\n                            if (\n                                l_g_gan_ema\n                                > self.l_g_gan_ema * self.adaptive_d_threshold\n                            ):\n                                skip_d_update = True\n                                assert self._d_optim_idx is not None\n                                self.optimizers_skipped[self._d_optim_idx] = True\n                                # print(current_iter, "skip_d_update")\n\n                            self.l_g_gan_ema = l_g_gan_ema\n\n                    elif label == "l_g_gan2":\n                        # Second discriminator\'s generator-facing loss. adaptive_d\n                        # (when enabled) is independent per-discriminator here: D1\n                        # and D2 each keep their own EMA/pause decision, so one\n                        # dominating discriminator doesn\'t pause the other. See\n                        # design note on TrainOptions.adaptive_d in redux_options.py.\n                        assert self.net_d2 is not None\n                        fake_g_pred2 = self.net_d2(self.output)\n                        l_g_loss = loss(fake_g_pred2, True, is_disc=False)\n\n                        if self.adaptive_d:\n                            l_g_gan_ema2 = (\n                                self.adaptive_d_ema_decay * self.l_g_gan_ema2\n                                + (1 - self.adaptive_d_ema_decay) * l_g_loss.detach()\n                            )\n\n                            if (\n                                l_g_gan_ema2\n                                > self.l_g_gan_ema2 * self.adaptive_d_threshold\n                            ):\n                                skip_d2_update = True\n                                assert self._d2_optim_idx is not None\n                                self.optimizers_skipped[self._d2_optim_idx] = True\n\n                            self.l_g_gan_ema2 = l_g_gan_ema2\n\n                    elif label == "l_g_ldl":\n',
-        "description": (
-            "2-discriminator support: generator loss vs net_d2 (l_g_gan2), with its own independent adaptive-D EMA/pause tracking. Also switches D1's adaptive-D pause flag from the hardcoded optimizers_skipped[1] to the tracked self._d_optim_idx."
+        "old": (
+            '                    if label == "l_g_gan":\n'
+            '                        assert self.net_d is not None\n'
+            '                        fake_g_pred = self.net_d(output)\n'
+            '                        l_g_loss = loss(fake_g_pred, True, is_disc=False)\n'
+            '\n'
+            '                        if self.adaptive_d:\n'
+            '                            l_g_gan_ema = (\n'
+            '                                self.adaptive_d_ema_decay * self.l_g_gan_ema\n'
+            '                                + (1 - self.adaptive_d_ema_decay) * l_g_loss.detach()\n'
+            '                            )\n'
+            '\n'
+            '                            if (\n'
+            '                                l_g_gan_ema\n'
+            '                                > self.l_g_gan_ema * self.adaptive_d_threshold\n'
+            '                            ):\n'
+            '                                skip_d_update = True\n'
+            '                                self.optimizers_skipped[1] = True\n'
+            '                                # print(current_iter, "skip_d_update")\n'
+            '\n'
+            '                            self.l_g_gan_ema = l_g_gan_ema\n'
+            '\n'
+            '                    elif label == "l_g_ldl":\n'
         ),
+        "new": (
+            '                    if label == "l_g_gan":\n'
+            '                        assert self.net_d is not None\n'
+            '                        fake_g_pred = self.net_d(output)\n'
+            '                        l_g_loss = loss(fake_g_pred, True, is_disc=False)\n'
+            '\n'
+            '                        if self.adaptive_d:\n'
+            '                            l_g_gan_ema = (\n'
+            '                                self.adaptive_d_ema_decay * self.l_g_gan_ema\n'
+            '                                + (1 - self.adaptive_d_ema_decay) * l_g_loss.detach()\n'
+            '                            )\n'
+            '\n'
+            '                            if (\n'
+            '                                l_g_gan_ema\n'
+            '                                > self.l_g_gan_ema * self.adaptive_d_threshold\n'
+            '                            ):\n'
+            '                                skip_d_update = True\n'
+            '                                assert self._d_optim_idx is not None\n'
+            '                                self.optimizers_skipped[self._d_optim_idx] = True\n'
+            '                                # print(current_iter, "skip_d_update")\n'
+            '\n'
+            '                            self.l_g_gan_ema = l_g_gan_ema\n'
+            '\n'
+            '                    elif label == "l_g_gan2":\n'
+            "                        # Second discriminator's generator-facing loss. adaptive_d\n"
+            '                        # (when enabled) is independent per discriminator: D1 and D2\n'
+            '                        # each keep their own EMA/pause decision.\n'
+            '                        assert self.net_d2 is not None\n'
+            '                        fake_g_pred2 = self.net_d2(output)\n'
+            '                        l_g_loss = loss(fake_g_pred2, True, is_disc=False)\n'
+            '\n'
+            '                        if self.adaptive_d:\n'
+            '                            l_g_gan_ema2 = (\n'
+            '                                self.adaptive_d_ema_decay * self.l_g_gan_ema2\n'
+            '                                + (1 - self.adaptive_d_ema_decay) * l_g_loss.detach()\n'
+            '                            )\n'
+            '\n'
+            '                            if (\n'
+            '                                l_g_gan_ema2\n'
+            '                                > self.l_g_gan_ema2 * self.adaptive_d_threshold\n'
+            '                            ):\n'
+            '                                skip_d2_update = True\n'
+            '                                assert self._d2_optim_idx is not None\n'
+            '                                self.optimizers_skipped[self._d2_optim_idx] = True\n'
+            '\n'
+            '                            self.l_g_gan_ema2 = l_g_gan_ema2\n'
+            '\n'
+            '                    elif label == "l_g_ldl":\n'
+        ),
+        "description": "2-discriminator support: generator loss vs net_d2 (l_g_gan2) with its own adaptive-D EMA; D1's pause flag uses the tracked self._d_optim_idx.",
     },
     {
-        "engine": "redux",
+        "engine": 'redux',
         "path": 'traiNNer/models/sr_model.py',
-        "old": '                if self.grad_clip:\n                    clip_grad_norm_(self.net_d.parameters(), self.grad_clip_max_norm)\n                scale_before = self.scaler_d.get_scale()\n                self.scaler_d.step(self.optimizer_d)\n                self.scaler_d.update()\n                scale_after = self.scaler_d.get_scale()\n                loss_dict["scale_d"] = scale_after\n                self.optimizers_skipped[-1] = scale_after < scale_before\n                self.optimizer_d.zero_grad()\n\n        for key, value in loss_dict.items():\n',
-        "new": '                if self.grad_clip:\n                    clip_grad_norm_(self.net_d.parameters(), self.grad_clip_max_norm)\n                scale_before = self.scaler_d.get_scale()\n                self.scaler_d.step(self.optimizer_d)\n                self.scaler_d.update()\n                scale_after = self.scaler_d.get_scale()\n                loss_dict["scale_d"] = scale_after\n                assert self._d_optim_idx is not None\n                self.optimizers_skipped[self._d_optim_idx] = scale_after < scale_before\n                self.optimizer_d.zero_grad()\n\n        cri_gan2 = self.losses.get("l_g_gan2")\n\n        if (\n            self.net_d2 is not None\n            and cri_gan2 is not None\n            and self.optimizer_d2 is not None\n            and not skip_d2_update\n        ):\n            # optimize net_d2 (second discriminator, independent from net_d)\n            for p in self.net_d2.parameters():\n                p.requires_grad = True\n\n            with torch.autocast(\n                device_type=self.device.type,\n                dtype=self.amp_dtype,\n                enabled=self.use_amp,\n            ):\n                real_d2_pred = self.net_d2(\n                    self._real_hr if self._real_hr is not None else self.gt\n                )\n                l_d2_real = cri_gan2(real_d2_pred, True, is_disc=True)\n                loss_dict["l_d2_real"] = l_d2_real\n                loss_dict["out_d2_real"] = torch.mean(real_d2_pred.detach())\n\n                fake_d2_pred = self.net_d2(self.output.detach())\n                l_d2_fake = cri_gan2(fake_d2_pred, False, is_disc=True)\n                loss_dict["l_d2_fake"] = l_d2_fake\n                loss_dict["out_d2_fake"] = torch.mean(fake_d2_pred.detach())\n\n            self.scaler_d2.scale(\n                (l_d2_real + l_d2_fake) / self.accum_iters\n            ).backward()\n\n            if apply_gradient:\n                self.scaler_d2.unscale_(self.optimizer_d2)\n                grad_norm_d2 = torch.linalg.vector_norm(\n                    torch.stack(\n                        [\n                            torch.linalg.vector_norm(p.grad, 2)\n                            for p in self.net_d2.parameters()\n                            if p.grad is not None\n                        ]\n                    )\n                ).detach()\n\n                loss_dict["grad_norm_d2"] = grad_norm_d2\n\n                if self.grad_clip:\n                    clip_grad_norm_(self.net_d2.parameters(), self.grad_clip_max_norm)\n                scale_before2 = self.scaler_d2.get_scale()\n                self.scaler_d2.step(self.optimizer_d2)\n                self.scaler_d2.update()\n                scale_after2 = self.scaler_d2.get_scale()\n                loss_dict["scale_d2"] = scale_after2\n                assert self._d2_optim_idx is not None\n                self.optimizers_skipped[self._d2_optim_idx] = (\n                    scale_after2 < scale_before2\n                )\n                self.optimizer_d2.zero_grad()\n\n        for key, value in loss_dict.items():\n',
-        "applied_marker": 'cri_gan2 = self.losses.get("l_g_gan2")',
-        "description": (
-            "2-discriminator support: train net_d2 on its own real/fake loss (l_d2_real/l_d2_fake) with its own AMP scaler and optimizer, independent of net_d's update (and independently skippable via skip_d2_update). Also fixes a pre-existing bug where optimizers_skipped[-1] silently pointed at whichever optimizer was appended last -- harmless with only G+D1, but would have written D2's skip flag onto D1's slot once a 3rd optimizer existed. Now uses the tracked self._d_optim_idx."
+        "old": (
+            '                self.scaler_d.step(self.optimizer_d)\n'
+            '                update_grad_scaler(self.scaler_d, self.use_loss_scaling)\n'
+            '                loss_dict["scale_d"] = grad_scaler_scale(self.scaler_d)\n'
+            '                self.optimizer_d.zero_grad(set_to_none=set_to_none)\n'
+            '                # adaptive_d may have skipped the previous D update\n'
+            '                self.optimizers_skipped[-1] = False\n'
+            '\n'
+            '        # detached, so the autograd graph of this step is freed now\n'
         ),
+        "new": (
+            '                self.scaler_d.step(self.optimizer_d)\n'
+            '                update_grad_scaler(self.scaler_d, self.use_loss_scaling)\n'
+            '                loss_dict["scale_d"] = grad_scaler_scale(self.scaler_d)\n'
+            '                self.optimizer_d.zero_grad(set_to_none=set_to_none)\n'
+            '                # adaptive_d may have skipped the previous D update\n'
+            '                assert self._d_optim_idx is not None\n'
+            '                self.optimizers_skipped[self._d_optim_idx] = False\n'
+            '\n'
+            '        cri_gan2 = self.losses.get("l_g_gan2")\n'
+            '\n'
+            '        if (\n'
+            '            self.net_d2 is not None\n'
+            '            and cri_gan2 is not None\n'
+            '            and self.optimizer_d2 is not None\n'
+            '            and not skip_d2_update\n'
+            '        ):\n'
+            '            # optimize net_d2 (second discriminator, independent from net_d)\n'
+            '            for p in self.net_d2.parameters():\n'
+            '                p.requires_grad = True\n'
+            '\n'
+            '            with torch.autocast(\n'
+            '                device_type=self.device.type,\n'
+            '                dtype=self.amp_dtype,\n'
+            '                enabled=self.use_amp,\n'
+            '            ):\n'
+            '                real_d2_pred = self.net_d2(real_hr if real_hr is not None else gt)\n'
+            '                l_d2_real = cri_gan2(real_d2_pred, True, is_disc=True)\n'
+            '                loss_dict["l_d2_real"] = l_d2_real\n'
+            '                loss_dict["out_d2_real"] = torch.mean(real_d2_pred.detach())\n'
+            '                fake_d2_pred = self.net_d2(output.detach())\n'
+            '                l_d2_fake = cri_gan2(fake_d2_pred, False, is_disc=True)\n'
+            '                loss_dict["l_d2_fake"] = l_d2_fake\n'
+            '                loss_dict["out_d2_fake"] = torch.mean(fake_d2_pred.detach())\n'
+            '\n'
+            '            self.scaler_d2.scale((l_d2_real + l_d2_fake) / self.accum_iters).backward()\n'
+            '\n'
+            '            if apply_gradient:\n'
+            '                if self.grad_sync is not None:\n'
+            '                    self.grad_sync.all_reduce_grads(self.get_bare_model(self.net_d2))\n'
+            '                self.scaler_d2.unscale_(self.optimizer_d2)\n'
+            '                grad_norm_d2 = get_total_norm(\n'
+            '                    [p.grad for p in self.net_d2.parameters() if p.grad is not None],\n'
+            '                    foreach=True,\n'
+            '                ).detach()\n'
+            '\n'
+            '                loss_dict["grad_norm_d2"] = grad_norm_d2\n'
+            '\n'
+            '                if self.grad_clip:\n'
+            '                    clip_grads_with_norm_(\n'
+            '                        self.net_d2.parameters(),\n'
+            '                        self.grad_clip_max_norm,\n'
+            '                        grad_norm_d2,\n'
+            '                        foreach=True,\n'
+            '                    )\n'
+            '                # the GradScaler skips the step on non-finite gradients\n'
+            '                self.scaler_d2.step(self.optimizer_d2)\n'
+            '                update_grad_scaler(self.scaler_d2, self.use_loss_scaling)\n'
+            '                loss_dict["scale_d2"] = grad_scaler_scale(self.scaler_d2)\n'
+            '                self.optimizer_d2.zero_grad(set_to_none=set_to_none)\n'
+            '                assert self._d2_optim_idx is not None\n'
+            '                self.optimizers_skipped[self._d2_optim_idx] = False\n'
+            '\n'
+            '        # detached, so the autograd graph of this step is freed now\n'
+        ),
+        "applied_marker": 'cri_gan2 = self.losses.get("l_g_gan2")',
+        "description": '2-discriminator support: train net_d2 on its own real/fake loss with its own scaler and optimizer (skippable via skip_d2_update); D1 skip flag uses self._d_optim_idx instead of [-1].',
     },
     {
         "engine": "redux",
@@ -321,37 +559,30 @@ ENGINE_PATCHES: list[dict] = [
         ),
     },
     {
-        # Verbatim port of the generic hook added with TFDAT v2 (Kim2091/traiNNer-redux-1,
-        # branch tfdat-v2, commit f0e10ca): generators may expose get_aux_losses(iter)
-        # — TFDAT v2 uses it for its annealed optical-flow supervision. Archs without
-        # the method are unaffected.
-        "engine": "redux",
-        "path": "traiNNer/models/sr_model.py",
+        # Port of the TFDAT v2 hook (Kim2091/traiNNer-redux-1, branch tfdat-v2, f0e10ca).
+        "engine": 'redux',
+        "path": 'traiNNer/models/sr_model.py',
         "old": (
-            "                        loss_dict[label] = weighted_l_g_loss\n"
-            "\n"
-            "                if not l_g_total.isfinite():\n"
+            '                        loss_dict[label] = weighted_l_g_loss\n'
+            '\n'
+            '                # A non-finite loss makes the grads non-finite'
         ),
         "new": (
-            "                        loss_dict[label] = weighted_l_g_loss\n"
-            "\n"
-            "                # Auxiliary losses exposed by the generator itself (e.g. TFDAT\n"
-            "                # optical flow supervision). The arch computes and weights them\n"
-            "                # during its forward pass; anything it returns here is already\n"
-            "                # weighted and annealed.\n"
-            "                get_aux_losses = getattr(\n"
-            "                    self.get_bare_model(self.net_g), \"get_aux_losses\", None\n"
-            "                )\n"
-            "                if callable(get_aux_losses):\n"
-            "                    for aux_label, aux_loss in get_aux_losses(current_iter).items():\n"
-            "                        l_g_total += aux_loss / self.accum_iters\n"
-            "                        loss_dict[aux_label] = aux_loss\n"
-            "\n"
-            "                if not l_g_total.isfinite():\n"
+            '                        loss_dict[label] = weighted_l_g_loss\n'
+            '\n'
+            '                # Auxiliary losses exposed by the generator itself (e.g. TFDAT\n'
+            '                # optical flow supervision), already weighted and annealed.\n'
+            '                get_aux_losses = getattr(\n'
+            '                    self.get_bare_model(self.net_g), "get_aux_losses", None\n'
+            '                )\n'
+            '                if callable(get_aux_losses):\n'
+            '                    for aux_label, aux_loss in get_aux_losses(self.current_iter).items():\n'
+            '                        l_g_total += aux_loss / self.accum_iters\n'
+            '                        loss_dict[aux_label] = aux_loss\n'
+            '\n'
+            '                # A non-finite loss makes the grads non-finite'
         ),
-        "description": (
-            "Generator auxiliary losses (get_aux_losses) — TFDAT v2 annealed flow supervision."
-        ),
+        "description": 'Generator auxiliary losses (get_aux_losses) - TFDAT v2 annealed flow supervision.',
     },
     # --- Delayed GAN start: fixed iteration (gan_start_iter) or automatic on a
     # validation PSNR plateau (gan_auto_*), optional LR schedule restart ---
@@ -537,28 +768,47 @@ ENGINE_PATCHES: list[dict] = [
         "description": 'delayed GAN: _gan_active / _start_gan (optional LR restart) / _gan_auto_check (PSNR plateau).',
     },
     {
-        # Runs after the 2-discriminator patch above (overrides skip_d/skip_d2_update);
-        # anchored outside that patch's text so both stay recognisable.
-        "engine": "redux",
-        "path": "traiNNer/models/sr_model.py",
+        "engine": 'redux',
+        "path": 'traiNNer/models/sr_model.py',
         "old": (
             '        n_samples = self.gt.shape[0]\n'
-            '        self.loss_samples += n_samples\n'
+            '\n'
+            '        inputs = {'
         ),
         "new": (
-            '        # Before the GAN start: no GAN loss for G, no D update. The D optimizers\n'
-            '        # are flagged as skipped so their LR scheduler does not step either (same\n'
-            '        # behaviour as an adaptive_d pause).\n'
-            '        gan_active = self._gan_active(current_iter)\n'
-            '        skip_d_update = not gan_active\n'
-            '        skip_d2_update = not gan_active\n'
-            '        if not gan_active:\n'
+            '        # USRS: per-iteration CPU decisions, taken before the training step (which\n'
+            '        # may be recorded as a CUDA graph): delayed GAN start and phase losses.\n'
+            '        self._uss_gan_active = self._gan_active(current_iter)\n'
+            '        if not self._uss_gan_active:\n'
+            '            # D optimizers flagged as skipped: their LR scheduler does not step\n'
+            '            # either (same behaviour as an adaptive_d pause).\n'
             '            for idx in (self._d_optim_idx, self._d2_optim_idx):\n'
             '                if idx is not None:\n'
             '                    self.optimizers_skipped[idx] = True\n'
+            '        self._uss_losses = self._uss_phase_losses(current_iter)\n'
             '\n'
             '        n_samples = self.gt.shape[0]\n'
-            '        self.loss_samples += n_samples\n'
+            '\n'
+            '        inputs = {'
+        ),
+        "description": 'delayed GAN + phase losses: per-iteration decisions in optimize_parameters.',
+    },
+    {
+        "engine": 'redux',
+        "path": 'traiNNer/models/sr_model.py',
+        "old": (
+            '        loss_dict: dict[str, Tensor | float] = OrderedDict()\n'
+            '        l_g_finite: Tensor | None = None\n'
+        ),
+        "new": (
+            '        # Before the GAN start: no GAN loss for G, no D update.\n'
+            '        gan_active = self._uss_gan_active\n'
+            '        if not gan_active:\n'
+            '            skip_d_update = True\n'
+            '            skip_d2_update = True\n'
+            '\n'
+            '        loss_dict: dict[str, Tensor | float] = OrderedDict()\n'
+            '        l_g_finite: Tensor | None = None\n'
         ),
         "description": 'delayed GAN: skip both discriminator updates before the GAN start.',
     },
@@ -592,23 +842,23 @@ ENGINE_PATCHES: list[dict] = [
         "description": 'delayed GAN: PSNR plateau check after each validation (gan_auto_start).',
     },
     {
-        "engine": "redux",
-        "path": "traiNNer/models/base_model.py",
+        "engine": 'redux',
+        "path": 'traiNNer/models/base_model.py',
         "old": (
-            '            if self.net_g_ema is not None:\n'
-            '                state["ema_step"] = self.net_g_ema.step\n'
+            '                if self.net_g_ema is not None:\n'
+            '                    state["ema_step"] = self.net_g_ema.step\n'
         ),
         "new": (
-            '            if getattr(self, "gan_started_iter", None) is not None or getattr(\n'
-            '                self, "gan_auto_best", None\n'
-            '            ) is not None:\n'
-            '                state["gan_start"] = {  # pyright: ignore[reportGeneralTypeIssues]\n'
-            '                    "started_iter": self.gan_started_iter,  # pyright: ignore[reportAttributeAccessIssue]\n'
-            '                    "auto_best": self.gan_auto_best,  # pyright: ignore[reportAttributeAccessIssue]\n'
-            '                    "auto_bad": self.gan_auto_bad,  # pyright: ignore[reportAttributeAccessIssue]\n'
-            '                }\n'
-            '            if self.net_g_ema is not None:\n'
-            '                state["ema_step"] = self.net_g_ema.step\n'
+            '                if getattr(self, "gan_started_iter", None) is not None or getattr(\n'
+            '                    self, "gan_auto_best", None\n'
+            '                ) is not None:\n'
+            '                    state["gan_start"] = {  # pyright: ignore[reportGeneralTypeIssues]\n'
+            '                        "started_iter": self.gan_started_iter,  # pyright: ignore[reportAttributeAccessIssue]\n'
+            '                        "auto_best": self.gan_auto_best,  # pyright: ignore[reportAttributeAccessIssue]\n'
+            '                        "auto_bad": self.gan_auto_bad,  # pyright: ignore[reportAttributeAccessIssue]\n'
+            '                    }\n'
+            '                if self.net_g_ema is not None:\n'
+            '                    state["ema_step"] = self.net_g_ema.step\n'
         ),
         "description": 'delayed GAN: save the GAN start state in the training state.',
     },
@@ -740,25 +990,27 @@ ENGINE_PATCHES: list[dict] = [
         "engine": "redux",
         "path": "traiNNer/models/realesrgan_model.py",
         "old": (
-            '            ori_h, ori_w = self.gt.size()[2:4]\n'
+            '            with cudnn_benchmark_disabled():\n'
+            '                ori_h, ori_w = self.gt.size()[2:4]\n'
         ),
         "new": (
-            '            ori_h, ori_w = self.gt.size()[2:4]\n'
             '            self._uss_deg_phase()\n'
+            '            with cudnn_benchmark_disabled():\n'
+            '                ori_h, ori_w = self.gt.size()[2:4]\n'
         ),
         "description": 'phase degradations: blend the OTF options at each feed_data.',
     },
     {
-        # Anchored on an upstream comment line: inserting inside another patch's
-        # "new" text would make that patch re-apply at every launch.
-        "engine": "redux",
-        "path": "traiNNer/models/sr_model.py",
+        "engine": 'redux',
+        "path": 'traiNNer/models/base_model.py',
         "old": (
-            '        # assert self.optimizer_g is not None\n'
+            '    def set_current_iter(self, iter_: int) -> None:\n'
+            '        self.current_iter = iter_\n'
         ),
         "new": (
-            '        # assert self.optimizer_g is not None\n'
-            '        self._uss_iter = current_iter  # read by the phase degradations (feed_data)\n'
+            '    def set_current_iter(self, iter_: int) -> None:\n'
+            '        self.current_iter = iter_\n'
+            '        self._uss_iter = iter_  # read by the phase degradations (feed_data)\n'
         ),
         "description": 'phase degradations: record the current iteration for feed_data.',
     },
@@ -834,14 +1086,14 @@ ENGINE_PATCHES: list[dict] = [
         "description": 'phase losses: _uss_phase_losses on SRModel (blended loss weights).',
     },
     {
-        "engine": "redux",
-        "path": "traiNNer/models/sr_model.py",
+        "engine": 'redux',
+        "path": 'traiNNer/models/sr_model.py',
         "old": (
             '                for label, loss in self.losses.items():\n'
             '                    target = '
         ),
         "new": (
-            '                for label, loss in self._uss_phase_losses(current_iter):\n'
+            '                for label, loss in self._uss_losses:\n'
             '                    target = '
         ),
         "description": 'phase losses: iterate over the losses of the current phase.',
@@ -851,56 +1103,6 @@ ENGINE_PATCHES: list[dict] = [
     # clip_grad_norm_ (Inf/Inf = NaN) into optimizer.step() and turned every weight,
     # EMA included, into NaN (Nerve v2 at 85.7k, just after the GAN start). Skip the
     # step instead; stop after 10 consecutive bad generator gradients.
-    {
-        "engine": "redux",
-        "path": "traiNNer/models/sr_model.py",
-        "old": "                    self.scaler_g.step(self.optimizer_g)\n",
-        "new": (
-            "                    if torch.isfinite(grad_norm_g):  # [USS] non-finite grad guard\n"
-            "                        self.scaler_g.step(self.optimizer_g)\n"
-            "                        self._uss_gnan = 0\n"
-            "                    else:\n"
-            "                        self._uss_gnan = getattr(self, '_uss_gnan', 0) + 1\n"
-            "                        get_root_logger().warning(\n"
-            "                            '[USS] Non-finite generator gradient (count: %d), update skipped',\n"
-            "                            self._uss_gnan,\n"
-            "                        )\n"
-            "                        if self._uss_gnan > 10:\n"
-            "                            raise RuntimeError(\n"
-            "                                'Training failed: generator gradients stay NaN/Inf. '\n"
-            "                                'Lower the learning rate (or the GAN / perceptual weights).'\n"
-            "                            )\n"
-        ),
-        "description": "non-finite gradient guard: generator step skipped on NaN/Inf gradients.",
-    },
-    {
-        "engine": "redux",
-        "path": "traiNNer/models/sr_model.py",
-        "old": "                self.scaler_d.step(self.optimizer_d)\n",
-        "new": (
-            "                if torch.isfinite(grad_norm_d):  # [USS] non-finite grad guard\n"
-            "                    self.scaler_d.step(self.optimizer_d)\n"
-            "                else:\n"
-            "                    get_root_logger().warning(\n"
-            "                        '[USS] Non-finite discriminator gradient, update skipped'\n"
-            "                    )\n"
-        ),
-        "description": "non-finite gradient guard: discriminator step skipped on NaN/Inf gradients.",
-    },
-    {
-        "engine": "redux",
-        "path": "traiNNer/models/sr_model.py",
-        "old": "                self.scaler_d2.step(self.optimizer_d2)\n",
-        "new": (
-            "                if torch.isfinite(grad_norm_d2):  # [USS] non-finite grad guard\n"
-            "                    self.scaler_d2.step(self.optimizer_d2)\n"
-            "                else:\n"
-            "                    get_root_logger().warning(\n"
-            "                        '[USS] Non-finite discriminator 2 gradient, update skipped'\n"
-            "                    )\n"
-        ),
-        "description": "non-finite gradient guard: discriminator 2 step skipped on NaN/Inf gradients.",
-    },
     # MambaIR/MambaIRv2 EMA-unwrap fix (traiNNer-redux sr_model.py::infer_tiled /
     # infer_tiled_context_crop) intentionally NOT registered yet: the arch-name
     # dispatch branch it patches is itself part of a custom MambaIR integration that
@@ -911,15 +1113,6 @@ ENGINE_PATCHES: list[dict] = [
     # in Changelog Dev for manual reapplication meanwhile: unwrap
     # `getattr(net, "ema_model", net)` before checking
     # `actual_net.__class__.__name__ in ("MambaIR", "MambaIRv2")`.
-    {
-        # ESCRealM (SDPA / Naive attention): the relative-position index table was built
-        # with a Python triple loop, ~20 s per model build. Same tensor, vectorized.
-        "engine": "redux",
-        "path": "traiNNer/archs/escreal_arch.py",
-        "old": '        idxs_window = []\n        for head in range(heads):\n            for h in range(window_size**2):\n                for w in range(window_size**2):\n                    q_h = h // window_size\n                    q_w = h % window_size\n                    k_h = w // window_size\n                    k_w = w % window_size\n                    rel_h = k_h - q_h + window_size - 1\n                    rel_w = k_w - q_w + window_size - 1\n                    rel_idx = rel_h * (2 * window_size - 1) + rel_w\n                    idxs_window.append((head, rel_idx))\n        idxs = torch.tensor(idxs_window, dtype=torch.long, requires_grad=False)\n        return idxs\n',
-        "new": '        # USRS: vectorized (identical tensor). The Python triple loop took ~2 s per\n        # block at window 32 (4 heads x 32^4 entries), ~20 s per ESCRealM build.\n        n = window_size * window_size\n        pos = torch.arange(n)\n        q_h, q_w = (pos // window_size)[:, None], (pos % window_size)[:, None]\n        k_h, k_w = (pos // window_size)[None, :], (pos % window_size)[None, :]\n        rel = ((k_h - q_h + window_size - 1) * (2 * window_size - 1)\n               + (k_w - q_w + window_size - 1)).reshape(-1)\n        head = torch.arange(heads).repeat_interleave(n * n)\n        return torch.stack([head, rel.repeat(heads)], dim=1).to(torch.long)\n',
-        "description": "ESCRealM: vectorized relative-position index table (20 s -> 0.2 s per build).",
-    },
     {
         # NeoSR Soft Stop: its train loop only saves on KeyboardInterrupt (Ctrl+C). The app
         # stops a run with the USS_STOP_FILE sentinel + CTRL_BREAK, which NeoSR handled
@@ -1048,6 +1241,133 @@ ENGINE_PATCHES: list[dict] = [
             '        if opt.path.param_key_g == "params_ema":\n'
         ),
         "description": "Resume: also point pretrain_network_d2 at net_d2_<resume_iter>.",
+    },
+    {
+        # use_cuda_graph replays one recorded step: anything decided on the CPU per
+        # iteration (USRS D2 / delayed GAN / phase losses / aux losses) must disable it.
+        "engine": 'redux',
+        "path": 'traiNNer/models/sr_model.py',
+        "old": (
+            '        if self.has_gan and self.adaptive_d:\n'
+            '            return "adaptive_d decides on the CPU whether to update the discriminator"\n'
+        ),
+        "new": (
+            '        if self.has_gan and self.adaptive_d:\n'
+            '            return "adaptive_d decides on the CPU whether to update the discriminator"\n'
+            '        # USRS features that change the step on the CPU from one iteration to the next\n'
+            '        if getattr(self, "net_d2", None) is not None:\n'
+            '            return "a second discriminator (network_d2) is used"\n'
+            '        if self.net_d is not None and (\n'
+            '            getattr(self, "gan_auto_start", False) or getattr(self, "gan_start_iter", 0) > 0\n'
+            '        ):\n'
+            '            return "the GAN start is delayed (gan_start_iter / gan_auto_start)"\n'
+            '        self._uss_phase_losses(self.current_iter)\n'
+            '        if self._uss_lphase:\n'
+            '            return "the loss weights change by phase"\n'
+            '        if callable(getattr(self.get_bare_model(self.net_g), "get_aux_losses", None)):\n'
+            '            return "the generator adds its own auxiliary losses"\n'
+        ),
+        "description": 'CUDA graph: off with D2, delayed GAN, phase losses or generator aux losses (CPU-side per-iteration decisions).',
+    },
+    {
+        # Soft Stop (master): replaces runner._patch_train_sigbreak/_patch_train_stop_sentinel,
+        # which target the pre-master train.py loop.
+        "engine": 'redux',
+        "path": 'traiNNer/training.py',
+        "old": '    previous_handler = signal.signal(signal.SIGINT, request_stop)\n',
+        "new": (
+            '    previous_handler = signal.signal(signal.SIGINT, request_stop)\n'
+            '    if hasattr(signal, "SIGBREAK"):  # [USS] Windows CTRL_BREAK_EVENT -> same graceful stop\n'
+            '        signal.signal(signal.SIGBREAK, request_stop)\n'
+            "    # [USS] Deterministic stop: the app's stop file, polled after each update.\n"
+            '    _uss_stop_file = os.environ.get("USS_STOP_FILE", "")\n'
+        ),
+        "description": "Soft Stop: SIGBREAK wired to request_stop + read the app's stop file path.",
+    },
+    {
+        "engine": 'redux',
+        "path": 'traiNNer/training.py',
+        "old": (
+            '                can_recover = True\n'
+            '                if not opt.dist:\n'
+            '                    interrupted = stop_requested\n'
+        ),
+        "new": (
+            '                can_recover = True\n'
+            '                if _uss_stop_file and os.path.exists(_uss_stop_file):\n'
+            '                    stop_requested = True\n'
+            '                if not opt.dist:\n'
+            '                    interrupted = stop_requested\n'
+        ),
+        "description": 'Soft Stop: poll the stop file after each update, then save and stop.',
+    },
+    {
+        # SpanC multi-scale (master): replaces runner._patch_sr_model_multiscale.
+        "engine": 'redux',
+        "path": 'traiNNer/models/sr_model.py',
+        "old": (
+            '                assert isinstance(output, Tensor)\n'
+            '                l_g_total = torch.zeros((), device=output.device)\n'
+        ),
+        "new": (
+            '                assert isinstance(output, Tensor)\n'
+            '                l_g_total = torch.zeros((), device=output.device)\n'
+            '\n'
+            '                # [USS] SpanC/multi-scale: resize GT if output spatial dims differ\n'
+            '                # (e.g. scale_list=[1,2] -> scale=1 sampled -> output=96px, GT=192px)\n'
+            '                gt_for_loss = gt\n'
+            '                if output.shape[-2:] != gt.shape[-2:]:\n'
+            '                    gt_for_loss = F.interpolate(\n'
+            '                        gt,\n'
+            '                        size=output.shape[-2:],\n'
+            '                        mode="bicubic",\n'
+            '                        antialias=True,\n'
+            '                    ).clamp(0, 1)\n'
+        ),
+        "description": 'SpanC multi-scale: GT resized to the output size before the losses.',
+    },
+    {
+        "engine": 'redux',
+        "path": 'traiNNer/models/sr_model.py',
+        "old": '                    target = gt\n',
+        "new": '                    target = gt_for_loss\n',
+        "description": 'SpanC multi-scale: losses use the resized GT.',
+    },
+    {
+        "engine": 'redux',
+        "path": 'traiNNer/models/sr_model.py',
+        "old": '                        l_g_loss = loss(output, output_ema, target)\n',
+        "new": (
+            '                        # [USS] SpanC multi-scale: EMA may sample a different scale\n'
+            '                        if output_ema.shape[-2:] != output.shape[-2:]:\n'
+            '                            output_ema = F.interpolate(\n'
+            '                                output_ema,\n'
+            '                                size=output.shape[-2:],\n'
+            '                                mode="bicubic",\n'
+            '                                antialias=True,\n'
+            '                            ).clamp(0, 1)\n'
+            '                        l_g_loss = loss(output, output_ema, target)\n'
+        ),
+        "description": 'SpanC multi-scale: LDL EMA output resized to the output size.',
+    },
+    {
+        # DySample (master): the Triton sampling kernel fails to compile on Pascal.
+        "engine": 'redux',
+        "path": 'traiNNer/archs/arch_util.py',
+        "old": (
+            '    return (\n'
+            '        x.is_cuda\n'
+            '        and x.dtype in (torch.float16, torch.bfloat16, torch.float32)\n'
+        ),
+        "new": (
+            '    return (\n'
+            '        x.is_cuda\n'
+            '        # USRS patch: the Triton kernel uses sm_70+ PTX (relaxed atomics in backward);\n'
+            '        # Pascal (GTX 10xx, sm_61) falls back to grid_sample.\n'
+            '        and torch.cuda.get_device_capability(x.device)[0] >= 7\n'
+            '        and x.dtype in (torch.float16, torch.bfloat16, torch.float32)\n'
+        ),
+        "description": "DySample: Triton kernel only on sm_70+ (ptxas '.relaxed requires sm_70' on Pascal).",
     },
 ]
 

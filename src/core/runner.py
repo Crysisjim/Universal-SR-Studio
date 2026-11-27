@@ -86,6 +86,10 @@ class TrainingRunner:
 
         Survives git pull — re-applies on every training start if any part is missing.
         """
+        # traiNNer-redux master (training loop in traiNNer/training.py): handled by
+        # engine_patches.ENGINE_PATCHES instead.
+        if os.path.isfile(os.path.join(os.path.dirname(script_path), "traiNNer", "training.py")):
+            return
         engine_dir = os.path.dirname(script_path)
         target = os.path.join(engine_dir, "traiNNer", "models", "sr_model.py")
         if not os.path.isfile(target):
@@ -456,6 +460,10 @@ class TrainingRunner:
         patch above did not stop the loop within 2+ full iterations in practice).
         Checking a file's existence once per iteration is cheap and always works.
         Survives git pull — re-applies on every training start if missing."""
+        # traiNNer-redux master (training loop in traiNNer/training.py): handled by
+        # engine_patches.ENGINE_PATCHES instead.
+        if os.path.isfile(os.path.join(os.path.dirname(script_path), "traiNNer", "training.py")):
+            return
         target = script_path
         if not os.path.isfile(target):
             return
