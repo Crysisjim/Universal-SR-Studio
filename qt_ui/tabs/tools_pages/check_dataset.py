@@ -5,34 +5,42 @@ via src.core.dataset_tools.DatasetTools.check_integrity (off-thread, streamed lo
 from __future__ import annotations
 
 import os
+import math
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QLineEdit,
-    QPlainTextEdit, QFileDialog,
+    QPlainTextEdit, QFileDialog, QListWidget, QMessageBox, QSpinBox,
 )
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QFont
 
 from qt_ui.i18n import tr
+from src.core.dataset_tools import DatasetTools, reject_pairs, restore_rejected_pairs, score_pairs
 
 
 class _CheckWorker(QThread):
     line = Signal(str)
-    done = Signal()
+    result = Signal(object)
 
-    def __init__(self, folder, lq_folder=None):
+    def __init__(self, operation, folder, lq_folder=None, payload=None):
         super().__init__()
+        self.operation = operation
         self.folder = folder
         self.lq_folder = lq_folder or None
+        self.payload = payload
 
     def run(self):
         try:
-            from src.core.dataset_tools import DatasetTools
-            dt = DatasetTools()
-            dt.check_integrity(self.folder, callback=self.line.emit, lq_folder_path=self.lq_folder)
+            if self.operation == "score":
+                self.result.emit(score_pairs(self.folder, self.lq_folder, self.line.emit))
+            elif self.operation == "reject":
+                self.result.emit(reject_pairs(self.folder, self.lq_folder, self.payload))
+            elif self.operation == "restore":
+                self.result.emit(restore_rejected_pairs(self.payload, self.folder, self.lq_folder))
+            else:
+                DatasetTools().check_integrity(self.folder, callback=self.line.emit, lq_folder_path=self.lq_folder)
         except Exception as e:
             self.line.emit(f"❌ {e}")
-        self.done.emit()
 
 
 class CheckDatasetPage(QWidget):
@@ -40,6 +48,8 @@ class CheckDatasetPage(QWidget):
         super().__init__(parent)
         self.settings = settings
         self.worker = None
+        self._scores = []
+        self._last_manifest = ""
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 20, 20, 20)
         t = QLabel(tr("Vérifier le dataset", "Check Dataset")); t.setObjectName("title")
@@ -82,9 +92,37 @@ class CheckDatasetPage(QWidget):
         row3.addStretch(1)
         root.addLayout(row3)
 
+        row4 = QHBoxLayout()
+        self.percent = QSpinBox()
+        self.percent.setRange(1, 100); self.percent.setValue(10); self.percent.setSuffix(" %")
+        self.percent.valueChanged.connect(self._show_worst)
+        row4.addWidget(self.percent)
+        self.rank = QPushButton(tr("Lister les pires paires", "List worst pairs"))
+        self.rank.setToolTip(tr(
+            "Classe les paires valides selon le PSNR, le SSIM et le décalage par corrélation de phase. "
+            "Le nombre de paires est arrondi au supérieur.",
+            "Ranks valid pairs by PSNR, SSIM and phase-correlation shift. The pair count is rounded up."))
+        self.rank.clicked.connect(self._rank)
+        row4.addWidget(self.rank)
+        self.reject = QPushButton(tr("Déplacer la liste…", "Move listed pairs…"))
+        self.reject.clicked.connect(self._reject)
+        self.reject.setEnabled(False)
+        row4.addWidget(self.reject)
+        self.restore = QPushButton(tr("Restaurer via CSV…", "Restore from CSV…"))
+        self.restore.clicked.connect(self._restore)
+        row4.addWidget(self.restore)
+        root.addLayout(row4)
+
+        self.ranked = QListWidget()
+        self.ranked.setFont(QFont("Consolas", 10))
+        self.ranked.hide()
+        root.addWidget(self.ranked, 2)
         self.out = QPlainTextEdit(); self.out.setReadOnly(True)
         self.out.setFont(QFont("Consolas", 10)); self.out.setMaximumBlockCount(5000)
         root.addWidget(self.out, 1)
+        self._busy_widgets = (self.edit, self.edit_lq, b, b2, self.btn, self.rank, self.restore, self.percent)
+        self.edit.textChanged.connect(self._invalidate)
+        self.edit_lq.textChanged.connect(self._invalidate)
 
     def _pick(self):
         p = QFileDialog.getExistingDirectory(self, tr("Dossier dataset", "Dataset folder"))
@@ -97,6 +135,15 @@ class CheckDatasetPage(QWidget):
             self.edit_lq.setText(p)
 
     def _run(self):
+        self._start("check")
+
+    def _rank(self):
+        self._invalidate()
+        self._start("score")
+
+    def _start(self, operation, payload=None):
+        if self.worker is not None:
+            return
         folder = self.edit.text().strip()
         lq_folder = self.edit_lq.text().strip()
         if not folder or not os.path.isdir(folder):
@@ -105,13 +152,73 @@ class CheckDatasetPage(QWidget):
         if lq_folder and not os.path.isdir(lq_folder):
             self.out.setPlainText(tr("❌ Dossier LQ introuvable.", "❌ LQ folder not found."))
             return
+        if operation != "check" and not lq_folder:
+            self.out.setPlainText(tr("❌ Dossier LQ requis.", "❌ LQ folder required."))
+            return
         self.out.clear()
-        self.btn.setEnabled(False); self.btn.setText(tr("Vérification…", "Checking…"))
-        self.worker = _CheckWorker(folder, lq_folder)
+        self.out.appendPlainText(tr("Traitement…", "Processing…"))
+        self.worker = _CheckWorker(operation, folder, lq_folder, payload)
         self.worker.line.connect(self.out.appendPlainText)
-        self.worker.done.connect(self._done)
+        self.worker.result.connect(self._receive)
+        self.worker.finished.connect(self._done)
+        self.worker.finished.connect(self.worker.deleteLater)
+        for widget in self._busy_widgets:
+            widget.setEnabled(False)
+        self.reject.setEnabled(False)
         self.worker.start()
 
     def _done(self):
-        self.btn.setEnabled(True); self.btn.setText(tr("Vérifier", "Check"))
         self.worker = None
+        for widget in self._busy_widgets:
+            widget.setEnabled(True)
+        self.reject.setEnabled(bool(self._scores))
+
+    def _invalidate(self):
+        self._scores = []
+        self._show_worst()
+
+    def _worst(self):
+        return self._scores[:math.ceil(len(self._scores) * self.percent.value() / 100)]
+
+    def _show_worst(self):
+        self.ranked.clear()
+        for row in self._worst():
+            p = "∞" if row.psnr is None else f"{row.psnr:.2f} dB"
+            shift = "—" if row.shift is None else f"({row.shift[0]:+.2f}, {row.shift[1]:+.2f}) px"
+            self.ranked.addItem(tr(f"{row.stem}  |  PSNR {p}  SSIM {row.ssim:.4f}  Décalage {shift}",
+                                   f"{row.stem}  |  PSNR {p}  SSIM {row.ssim:.4f}  Shift {shift}"))
+        self.ranked.setVisible(bool(self._scores))
+        self.reject.setEnabled(bool(self._scores) and self.worker is None)
+
+    def _reject(self):
+        rows = self._worst()
+        n = len(rows)
+        if n and QMessageBox.question(
+            self, tr("Déplacer les paires", "Move pairs"),
+            tr(f"Déplacer les {n} paires listées vers les dossiers voisins _rejected ? "
+               "Un CSV permettra de les restaurer.",
+               f"Move the {n} listed pairs to the neighboring _rejected folders? "
+               "A CSV log will allow you to restore them."),
+            QMessageBox.Yes | QMessageBox.No, QMessageBox.No,
+        ) == QMessageBox.Yes:
+            self._invalidate()
+            self._start("reject", rows)
+
+    def _restore(self):
+        path, _ = QFileDialog.getOpenFileName(self, tr("Journal des rejets", "Rejection log"),
+                                              self._last_manifest or self.edit.text(), "CSV (*.csv)")
+        if path:
+            self._invalidate()
+            self._start("restore", path)
+
+    def _receive(self, value):
+        if self.worker.operation == "score":
+            self._scores = value
+            self._show_worst()
+            n = len(value)
+            self.out.appendPlainText(tr(f"{n} paire(s) évaluée(s).", f"{n} pair(s) scored."))
+        elif self.worker.operation == "reject":
+            self._last_manifest = str(value)
+            self.out.appendPlainText(tr(f"Paires déplacées. Journal : {value}", f"Pairs moved. Log: {value}"))
+        elif self.worker.operation == "restore":
+            self.out.appendPlainText(tr(f"{value} paire(s) restaurée(s).", f"{value} pair(s) restored."))

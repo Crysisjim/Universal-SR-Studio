@@ -5,6 +5,7 @@ Pure PIL + Qt. Faithful intent of tab_tools.create_page_comparator.
 """
 from __future__ import annotations
 
+import io
 import os
 
 from PySide6.QtWidgets import (
@@ -34,7 +35,9 @@ class ComparatorPage(QWidget):
         root.setContentsMargins(20, 20, 20, 20)
         t = QLabel(tr("Comparateur", "Comparator")); t.setObjectName("title")
         root.addWidget(t)
-        root.addWidget(QLabel(tr("Glisse le curseur : gauche = Avant, droite = Après.", "Drag the slider: left = Before, right = After.")))
+        self.description = QLabel(tr("Glisse le curseur : gauche = Avant, droite = Après.",
+                                     "Drag the slider: left = Before, right = After."))
+        root.addWidget(self.description)
 
         self._a_edit = self._row(root, tr("Image Avant (A) :", "Before Image (A):"), self._load_a,
                                  tr("Image de gauche (ex. l'original basse résolution).", "Left image (e.g. the low-resolution original)."))
@@ -51,7 +54,13 @@ class ComparatorPage(QWidget):
             "Loads the last before/after pair produced by Quick Upscale, and reloads it each "
             "time you come back to this page if a new pair was produced."))
         self.auto_load.stateChanged.connect(self._on_auto_load_toggled)
-        root.addWidget(self.auto_load)
+        options = QHBoxLayout()
+        options.addWidget(self.auto_load)
+        self.side_by_side = QCheckBox(tr("Côte à côte", "Side by side"))
+        self.side_by_side.toggled.connect(self._toggle_side_by_side)
+        options.addWidget(self.side_by_side)
+        options.addStretch(1)
+        root.addLayout(options)
 
         self.slider = QSlider(Qt.Horizontal)
         self.slider.setRange(0, 100); self.slider.setValue(50)
@@ -106,6 +115,7 @@ class ComparatorPage(QWidget):
             self._a = im
         else:
             self._b = im
+        self._show_description()
         self._render()
 
     def _on_auto_load_toggled(self, *_):
@@ -120,6 +130,7 @@ class ComparatorPage(QWidget):
             self._a = self._open(before); self._a_edit.setText(before)
         if after and os.path.isfile(after):
             self._b = self._open(after); self._b_edit.setText(after)
+        self._show_description()
         self._render()
 
     def showEvent(self, ev):
@@ -131,13 +142,38 @@ class ComparatorPage(QWidget):
         p = self._pick()
         if p:
             from PIL import Image
-            self._a = Image.open(p).convert("RGB"); self._a_edit.setText(p); self._render()
+            self._a = Image.open(p).convert("RGB"); self._a_edit.setText(p)
+            self._show_description()
+            self._render()
 
     def _load_b(self):
         p = self._pick()
         if p:
             from PIL import Image
-            self._b = Image.open(p).convert("RGB"); self._b_edit.setText(p); self._render()
+            self._b = Image.open(p).convert("RGB"); self._b_edit.setText(p)
+            self._show_description()
+            self._render()
+
+    def _show_description(self):
+        self.description.setText(tr("Gauche (A) · Droite (B)", "Left (A) · Right (B)"))
+
+    def set_checkpoint_images(self, stem, regular, ema):
+        from PIL import Image
+
+        with Image.open(io.BytesIO(regular)) as a, Image.open(io.BytesIO(ema)) as b:
+            self._a, self._b = a.convert("RGB"), b.convert("RGB")
+        self.auto_load.setChecked(False)
+        self._auto_pair = None
+        self._a_edit.setText(tr(f"Sans EMA · {stem}", f"Non-EMA · {stem}"))
+        self._b_edit.setText(f"EMA · {stem}")
+        self.description.setText(tr("Gauche · Sans EMA     Droite · EMA",
+                                    "Left · Non-EMA     Right · EMA"))
+        self.side_by_side.setChecked(True)
+        self._render()
+
+    def _toggle_side_by_side(self, enabled):
+        self.slider.setEnabled(not enabled)
+        self._render()
 
     def _render(self):
         if self._a is None and self._b is None:
@@ -153,10 +189,15 @@ class ComparatorPage(QWidget):
             else:
                 a = a.resize(b.size, Image.BICUBIC)
         w, h = a.size
-        x = int(w * self.slider.value() / 100)
-        comp = a.copy()
-        if x < w:
-            comp.paste(b.crop((x, 0, w, h)), (x, 0))
+        if self.side_by_side.isChecked():
+            comp = Image.new("RGB", (w * 2 + 2, h), "#0b0d12")
+            comp.paste(a, (0, 0))
+            comp.paste(b, (w + 2, 0))
+        else:
+            x = int(w * self.slider.value() / 100)
+            comp = a.copy()
+            if x < w:
+                comp.paste(b.crop((x, 0, w, h)), (x, 0))
         pm = _pil_to_pixmap(comp)
         self.view.setPixmap(pm.scaled(self.view.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
 

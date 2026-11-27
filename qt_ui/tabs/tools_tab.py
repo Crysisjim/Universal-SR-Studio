@@ -147,6 +147,8 @@ class ToolsTab(QWidget):
             page = self._page(label, key)
             self._wire_badge(key, page)
             self.stack.addWidget(page)
+            if key == "met" and hasattr(page, "compareRequested"):
+                page.compareRequested.connect(self._show_checkpoint_preview)
         nl.addStretch(1)
 
         root.addWidget(nav)
@@ -222,6 +224,15 @@ class ToolsTab(QWidget):
             b = self._badges.get(key)
             if b:
                 b.clear()
+
+    def _show_checkpoint_preview(self, stem, regular, ema):
+        for i, (key, _) in enumerate(self._btns):
+            if key == "comp":
+                page = self.stack.widget(i)
+                if hasattr(page, "set_checkpoint_images"):
+                    page.set_checkpoint_images(stem, regular, ema)
+                    self._show(key)
+                return
 
     def _wire_badge(self, key, page):
         """Hook a tool page's optional toolProgress/toolBusy/toolFinished signals
