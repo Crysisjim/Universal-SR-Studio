@@ -119,7 +119,7 @@ checked.
 - **ESCRealM**: its Flex attention needs `triton`, absent from a standard Windows install and
   unsupported on GPUs older than RTX 20; the app then switches it to the equivalent SDPA
   attention (training and Quick Upscale).
-- **Added after the October sweep** (November 2026, trained and upscaled on real runs): **WSR** and **DUAL** (Rift73), **SPANF3** (AnimeJaNai V3 models load in Quick Upscale); **UCAN** (CVPR 2026) and **LSM** (CVPR 2026 Findings), official weights load in Quick Upscale; **PULSE** (Phhofm).
+- **Added after the October sweep** (November 2026, trained and upscaled on real runs): **WSR** and **DUAL** (Rift73), **SPANF3** (AnimeJaNai V3 models load in Quick Upscale); **UCAN** (CVPR 2026) and **LSM** (CVPR 2026 Findings), official weights load in Quick Upscale; **PULSE** (Phhofm); **SPANV2** and **DWMamba** (NTIRE 2026 Efficient SR).
 
 | Architecture | Variants | Category | Train · traiNNer-redux | Train · NeoSR | Quick Upscale | Persistent batch |
 |---|---|---|:-:|:-:|:-:|:-:|
@@ -141,6 +141,7 @@ checked.
 | docres | `docres_base`, `docres_large` | **🗎 Document Restoration** | ✅ | — | ✅ | ✅ |
 | drct | `drct`, `drct_l`, `drct_xl` | **🤖 Transformers / Attention** | ✅ | ✅ | ✅ | ✅ |
 | dual | `dual_light`, `dual_xs`, `dual_s`, `dual_m`, `dual_l`, `dual_xl` | **🤖 Transformers / Attention** | ✅ | — | ✅ | ✅ |
+| dwmamba |  | **🆕 New / Community** | ✅ | — | ✅ | ✅ |
 | dwt | `dwt`, `dwt_s` | **🧪 Experimental / Heavy** | ✅ | — | ✅ | ✅ |
 | eimn | `eimn`, `eimn_a`, `eimn_l` | **🧪 Experimental / Heavy** | ✅ | ✅ | ✅ | ✅ |
 | elan | `elan`, `elan_light` | **🤖 Transformers / Attention** | ✅ | — | ✅ | ✅ |
@@ -199,6 +200,7 @@ checked.
 | span | `span`, `span_s`, `spanf`, `spanpp` | **🚀 Light / Fast** | ✅ | ✅ | ✅ | ✅ |
 | spanf3 |  | **🚀 Light / Fast** | ✅ | — | ✅ | ✅ |
 | spanplus | `spanplus`, `spanplus_s`, `spanplus_st`, `spanplus_sts` | **🚀 Light / Fast** | ✅ | ✅ | ✅ | ✅ |
+| spanv2 | `spanv2`, `spanv2_f48` | **🚀 Light / Fast** | ✅ | — | ✅ | ✅ |
 | srformer | `srformer`, `srformer_light`, `srformer_medium` | **🤖 Transformers / Attention** | ✅ | ✅ | ✅ | ✅ |
 | srformerv2 |  | **🤖 Transformers / Attention** | ✅ | — | ✅ | ✅ |
 | superultracompact |  | **🚀 Light / Fast** | ✅ | — | ✅ | ✅ |
@@ -430,7 +432,7 @@ contrôle de la taille de sortie.
 - **ESCRealM** : son attention Flex demande `triton`, absent d'une installation Windows
   standard et non supporté avant les RTX 20 ; l'app bascule alors sur l'attention SDPA
   équivalente (entraînement et Quick Upscale).
-- **Ajoutées après la campagne d'octobre** (novembre 2026, entraînées et testées en Quick Upscale) : **WSR** et **DUAL** (Rift73), **SPANF3** (les modèles AnimeJaNai V3 se chargent dans Quick Upscale); **UCAN** (CVPR 2026) et **LSM** (CVPR 2026 Findings), poids officiels chargés dans Quick Upscale ; **PULSE** (Phhofm).
+- **Ajoutées après la campagne d'octobre** (novembre 2026, entraînées et testées en Quick Upscale) : **WSR** et **DUAL** (Rift73), **SPANF3** (les modèles AnimeJaNai V3 se chargent dans Quick Upscale); **UCAN** (CVPR 2026) et **LSM** (CVPR 2026 Findings), poids officiels chargés dans Quick Upscale ; **PULSE** (Phhofm) ; **SPANV2** et **DWMamba** (NTIRE 2026 Efficient SR).
 
 | Architecture | Variantes | Catégorie | Entraînement · traiNNer-redux | Entraînement · NeoSR | Quick Upscale | Batch persistant |
 |---|---|---|:-:|:-:|:-:|:-:|
@@ -452,6 +454,7 @@ contrôle de la taille de sortie.
 | docres | `docres_base`, `docres_large` | **🗎 Restauration Document** | ✅ | — | ✅ | ✅ |
 | drct | `drct`, `drct_l`, `drct_xl` | **🤖 Transformers / Attention** | ✅ | ✅ | ✅ | ✅ |
 | dual | `dual_light`, `dual_xs`, `dual_s`, `dual_m`, `dual_l`, `dual_xl` | **🤖 Transformers / Attention** | ✅ | — | ✅ | ✅ |
+| dwmamba |  | **🆕 Nouveaux / Communauté** | ✅ | — | ✅ | ✅ |
 | dwt | `dwt`, `dwt_s` | **🧪 Expérimental / Lourd** | ✅ | — | ✅ | ✅ |
 | eimn | `eimn`, `eimn_a`, `eimn_l` | **🧪 Expérimental / Lourd** | ✅ | ✅ | ✅ | ✅ |
 | elan | `elan`, `elan_light` | **🤖 Transformers / Attention** | ✅ | — | ✅ | ✅ |
@@ -510,6 +513,7 @@ contrôle de la taille de sortie.
 | span | `span`, `span_s`, `spanf`, `spanpp` | **🚀 Léger / Rapide** | ✅ | ✅ | ✅ | ✅ |
 | spanf3 |  | **🚀 Léger / Rapide** | ✅ | — | ✅ | ✅ |
 | spanplus | `spanplus`, `spanplus_s`, `spanplus_st`, `spanplus_sts` | **🚀 Léger / Rapide** | ✅ | ✅ | ✅ | ✅ |
+| spanv2 | `spanv2`, `spanv2_f48` | **🚀 Léger / Rapide** | ✅ | — | ✅ | ✅ |
 | srformer | `srformer`, `srformer_light`, `srformer_medium` | **🤖 Transformers / Attention** | ✅ | ✅ | ✅ | ✅ |
 | srformerv2 |  | **🤖 Transformers / Attention** | ✅ | — | ✅ | ✅ |
 | superultracompact |  | **🚀 Léger / Rapide** | ✅ | — | ✅ | ✅ |
