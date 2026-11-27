@@ -31,6 +31,11 @@ import subprocess
 import argparse
 from pathlib import Path
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 # Encodage UTF-8 (consoles cp1252 sur Windows — sans ça, tout print() contenant un
 # accent ou "→" plante en UnicodeEncodeError, ex. le message "Pascal détecté →
 # ..." dans main()). Les 3 autres scripts de benchmark (arch_benchmark.py,
@@ -250,7 +255,7 @@ def _mk(name, desc, category, **kw):
 FEATURE_TESTS = [
     # ── BASELINE ──────────────────────────────────────────────────────────────
     _mk("baseline",
-        "Baseline : compact, L1Loss, AdamW, CosineAnnealing, OTF, batch=4",
+        tr("Référence : compact, L1Loss, AdamW, CosineAnnealing, OTF, batch=4", "Baseline : compact, L1Loss, AdamW, CosineAnnealing, OTF, batch=4"),
         "baseline"),
 
     # ── LOSSES — pixel_opt variations ─────────────────────────────────────────
@@ -270,48 +275,48 @@ FEATURE_TESTS = [
         pixel_opt='[train.pixel_opt]\ntype = "HuberLoss"\nloss_weight = 1.0\n'),
 
     _mk("loss_chc",
-        "CHC loss (Charbonnier)",
+        tr("Perte CHC (Charbonnier)", "CHC loss (Charbonnier)"),
         "losses",
         pixel_opt='[train.pixel_opt]\ntype = "chc_loss"\nloss_weight = 1.0\nreduction = "mean"\n'),
 
     _mk("loss_mssim",
-        "MS-SSIM loss",
+        tr("Perte MS-SSIM", "MS-SSIM loss"),
         "losses",
         pixel_opt='[train.pixel_opt]\ntype = "mssim_loss"\nloss_weight = 1.0\n'),
 
     _mk("loss_ncc",
-        "NCC loss (Normalized Cross-Correlation)",
+        tr("Perte NCC (corrélation croisée normalisée)", "NCC loss (Normalized Cross-Correlation)"),
         "losses",
         pixel_opt='[train.pixel_opt]\ntype = "ncc_loss"\nloss_weight = 1.0\n'),
 
     _mk("loss_ff",
-        "FF loss (Focal Frequency)",
+        tr("Perte FF (fréquence focale)", "FF loss (Focal Frequency)"),
         "losses",
         pixel_opt='[train.pixel_opt]\ntype = "ff_loss"\nloss_weight = 1.0\n'),
 
     _mk("loss_consistency_chc",
-        "Consistency loss criterion=chc (Oklab chroma + CIE L*)",
+        tr("Perte de cohérence criterion=chc (chroma Oklab + CIE L*)", "Consistency loss criterion=chc (Oklab chroma + CIE L*)"),
         "losses",
         pixel_opt='[train.pixel_opt]\ntype = "consistency_loss"\nloss_weight = 1.0\ncriterion = "chc"\n'),
 
     _mk("loss_consistency_l1",
-        "Consistency loss criterion=l1",
+        tr("Perte de cohérence criterion=l1", "Consistency loss criterion=l1"),
         "losses",
         pixel_opt='[train.pixel_opt]\ntype = "consistency_loss"\nloss_weight = 1.0\ncriterion = "l1"\n'),
 
     _mk("loss_dists",
-        "DISTS loss (weight=0.5)",
+        tr("Perte DISTS (poids=0.5)", "DISTS loss (weight=0.5)"),
         "losses",
         pixel_opt='[train.pixel_opt]\ntype = "dists_loss"\nloss_weight = 0.5\n'),
 
     _mk("loss_ldl",
-        "LDL loss criterion=huber",
+        tr("Perte LDL criterion=huber", "LDL loss criterion=huber"),
         "losses",
         pixel_opt='[train.pixel_opt]\ntype = "ldl_loss"\nloss_weight = 1.0\ncriterion = "huber"\n'),
 
     # VGG perceptual — criterion variations
     _mk("loss_vgg_huber_conv44",
-        "VGG perceptual criterion=huber layer=conv4_4",
+        tr("Perte perceptuelle VGG criterion=huber couche=conv4_4", "VGG perceptual criterion=huber layer=conv4_4"),
         "losses",
         pixel_opt=(
             '[train.pixel_opt]\ntype = "vgg_perceptual_loss"\nloss_weight = 1.0\n'
@@ -320,7 +325,7 @@ FEATURE_TESTS = [
         )),
 
     _mk("loss_vgg_l1_conv44",
-        "VGG perceptual criterion=l1 layer=conv4_4",
+        tr("Perte perceptuelle VGG criterion=l1 couche=conv4_4", "VGG perceptual criterion=l1 layer=conv4_4"),
         "losses",
         pixel_opt=(
             '[train.pixel_opt]\ntype = "vgg_perceptual_loss"\nloss_weight = 1.0\n'
@@ -329,7 +334,7 @@ FEATURE_TESTS = [
         )),
 
     _mk("loss_vgg_l2_conv44",
-        "VGG perceptual criterion=l2 (MSELoss) layer=conv4_4",
+        tr("Perte perceptuelle VGG criterion=l2 (MSELoss) couche=conv4_4", "VGG perceptual criterion=l2 (MSELoss) layer=conv4_4"),
         "losses",
         pixel_opt=(
             '[train.pixel_opt]\ntype = "vgg_perceptual_loss"\nloss_weight = 1.0\n'
@@ -338,7 +343,7 @@ FEATURE_TESTS = [
         )),
 
     _mk("loss_vgg_multilayer",
-        "VGG perceptual conv3_4+conv4_4+conv5_4",
+        tr("Perte perceptuelle VGG conv3_4+conv4_4+conv5_4", "VGG perceptual conv3_4+conv4_4+conv5_4"),
         "losses",
         pixel_opt=(
             '[train.pixel_opt]\ntype = "vgg_perceptual_loss"\nloss_weight = 1.0\n'
@@ -347,25 +352,25 @@ FEATURE_TESTS = [
         )),
 
     _mk("loss_fdl_vgg",
-        "FDL loss model=vgg",
+        tr("Perte FDL model=vgg", "FDL loss model=vgg"),
         "losses",
         pixel_opt='[train.pixel_opt]\ntype = "fdl_loss"\nloss_weight = 1.0\nmodel = "vgg"\n'),
 
     _mk("loss_fdl_dinov2",
-        "FDL loss model=dinov2 (heavy — peut timeout)",
+        tr("FDL loss model=dinov2 (heavy — peut timeout)", "FDL loss model=dinov2 (heavy — may time out)"),
         "losses",
         pixel_opt='[train.pixel_opt]\ntype = "fdl_loss"\nloss_weight = 1.0\nmodel = "dinov2"\n'),
 
     # Combined losses
     _mk("loss_l1_ldl",
-        "L1Loss + LDL loss (stack classique qualité)",
+        tr("L1Loss + LDL loss (stack classique qualité)", "L1Loss + LDL loss (standard quality stack)"),
         "losses",
         extra_losses=[
             '[train.ldl_opt]\ntype = "ldl_loss"\nloss_weight = 1.0\ncriterion = "huber"\n'
         ]),
 
     _mk("loss_l1_vgg_ldl",
-        "L1Loss + VGG perceptual + LDL (stack qualité complet)",
+        tr("L1Loss + VGG perceptual + LDL (stack qualité complet)", "L1Loss + VGG perceptual + LDL (full quality stack)"),
         "losses",
         extra_losses=[
             (
@@ -377,7 +382,7 @@ FEATURE_TESTS = [
         ]),
 
     _mk("loss_chc_ldl",
-        "CHC + LDL (stack bench arch_benchmark)",
+        tr("CHC + LDL (stack bench arch_benchmark)", "CHC + LDL (arch_benchmark stack)"),
         "losses",
         pixel_opt='[train.pixel_opt]\ntype = "chc_loss"\nloss_weight = 1.0\nreduction = "mean"\n',
         extra_losses=[
@@ -398,17 +403,17 @@ FEATURE_TESTS = [
         optim='[train.optim_g]\ntype = "NAdam"\nlr = 2e-4\nweight_decay = 0\nbetas = [ 0.9, 0.99,]\n'),
 
     _mk("optim_adan",
-        "Adan (lr=2e-4, 3 betas)",
+        tr("Adan (lr=2e-4, 3 coefficients bêta)", "Adan (lr=2e-4, 3 betas)"),
         "optimizer",
         optim='[train.optim_g]\ntype = "Adan"\nlr = 2e-4\nweight_decay = 0\nbetas = [ 0.98, 0.92, 0.99,]\n'),
 
     _mk("optim_adamw_win",
-        "AdamW_Win (variante accélérée)",
+        tr("AdamW_Win (variante accélérée)", "AdamW_Win (accelerated variant)"),
         "optimizer",
         optim='[train.optim_g]\ntype = "AdamW_Win"\nlr = 2e-4\nweight_decay = 0\nbetas = [ 0.9, 0.99,]\n'),
 
     _mk("optim_adamw_sf",
-        "AdamW_SF (Schedule-Free — pas de scheduler)",
+        tr("AdamW_SF (Schedule-Free — pas de scheduler)", "AdamW_SF (Schedule-Free — no scheduler)"),
         "optimizer",
         optim=(
             '[train.optim_g]\ntype = "AdamW_SF"\nlr = 2e-4\nweight_decay = 0\n'
@@ -417,7 +422,7 @@ FEATURE_TESTS = [
         scheduler="none"),  # SF ne veut pas de scheduler externe
 
     _mk("optim_adan_sf",
-        "Adan_SF (Schedule-Free Adan)",
+        tr("Adan_SF (Adan sans scheduler)", "Adan_SF (Schedule-Free Adan)"),
         "optimizer",
         optim=(
             '[train.optim_g]\ntype = "Adan_SF"\nlr = 2e-4\nweight_decay = 0\n'
@@ -426,7 +431,7 @@ FEATURE_TESTS = [
         scheduler="none"),
 
     _mk("optim_soap_sf",
-        "SOAP_SF (Schedule-Free SOAP, lr=1e-3)",
+        tr("SOAP_SF (SOAP sans scheduler, lr=1e-3)", "SOAP_SF (Schedule-Free SOAP, lr=1e-3)"),
         "optimizer",
         optim=(
             '[train.optim_g]\ntype = "SOAP_SF"\nlr = 1e-3\nweight_decay = 0\n'
@@ -441,17 +446,17 @@ FEATURE_TESTS = [
         scheduler='[train.scheduler]\ntype = "MultiStepLR"\nmilestones = [ 1250, 2000,]\ngamma = 0.5\n'),
 
     _mk("sched_cosine",
-        "CosineAnnealing T_max=2500 (baseline scheduler)",
+        tr("CosineAnnealing T_max=2500 (scheduler de référence)", "CosineAnnealing T_max=2500 (baseline scheduler)"),
         "scheduler"),  # same as baseline, reference point
 
     _mk("sched_multistep_late",
-        "MultiStepLR milestones=[2000] gamma=0.1 (une seule baisse)",
+        tr("MultiStepLR milestones=[2000] gamma=0.1 (une seule baisse)", "MultiStepLR milestones=[2000] gamma=0.1 (single drop)"),
         "scheduler",
         scheduler='[train.scheduler]\ntype = "MultiStepLR"\nmilestones = [ 2000,]\ngamma = 0.1\n'),
 
     # ── GAN ───────────────────────────────────────────────────────────────────
     _mk("gan_bce_unet",
-        "GAN bce + discriminateur unet",
+        tr("GAN bce + discriminateur unet", "GAN bce + unet discriminator"),
         "gan",
         pixel_opt='[train.pixel_opt]\ntype = "L1Loss"\nloss_weight = 0.01\nreduction = "mean"\n',
         extra_losses=[
@@ -464,7 +469,7 @@ FEATURE_TESTS = [
         optim_d='[train.optim_d]\ntype = "Adam"\nlr = 2e-4\nweight_decay = 0\nbetas = [ 0.9, 0.99,]\n'),
 
     _mk("gan_bce_dunet",
-        "GAN bce + discriminateur dunet",
+        tr("GAN bce + discriminateur dunet", "GAN bce + dunet discriminator"),
         "gan",
         pixel_opt='[train.pixel_opt]\ntype = "L1Loss"\nloss_weight = 0.01\nreduction = "mean"\n',
         extra_losses=[
@@ -475,7 +480,7 @@ FEATURE_TESTS = [
         optim_d='[train.optim_d]\ntype = "Adam"\nlr = 2e-4\nweight_decay = 0\nbetas = [ 0.9, 0.99,]\n'),
 
     _mk("gan_bce_patchgan",
-        "GAN bce + discriminateur patchgan",
+        tr("GAN bce + discriminateur patchgan", "GAN bce + patchgan discriminator"),
         "gan",
         pixel_opt='[train.pixel_opt]\ntype = "L1Loss"\nloss_weight = 0.01\nreduction = "mean"\n',
         extra_losses=[
@@ -486,7 +491,7 @@ FEATURE_TESTS = [
         optim_d='[train.optim_d]\ntype = "Adam"\nlr = 2e-4\nweight_decay = 0\nbetas = [ 0.9, 0.99,]\n'),
 
     _mk("gan_bce_metagan",
-        "GAN bce + discriminateur metagan",
+        tr("GAN bce + discriminateur metagan", "GAN bce + metagan discriminator"),
         "gan",
         pixel_opt='[train.pixel_opt]\ntype = "L1Loss"\nloss_weight = 0.01\nreduction = "mean"\n',
         extra_losses=[
@@ -497,7 +502,7 @@ FEATURE_TESTS = [
         optim_d='[train.optim_d]\ntype = "Adam"\nlr = 2e-4\nweight_decay = 0\nbetas = [ 0.9, 0.99,]\n'),
 
     _mk("gan_bce_ea2fpn",
-        "GAN bce + discriminateur ea2fpn",
+        tr("GAN bce + discriminateur ea2fpn", "GAN bce + ea2fpn discriminator"),
         "gan",
         pixel_opt='[train.pixel_opt]\ntype = "L1Loss"\nloss_weight = 0.01\nreduction = "mean"\n',
         extra_losses=[
@@ -509,99 +514,99 @@ FEATURE_TESTS = [
 
     # ── AUGMENTATIONS ─────────────────────────────────────────────────────────
     _mk("aug_none",
-        "Pas d'augmentation (hflip+rot seulement)",
+        tr("Pas d'augmentation (hflip+rot seulement)", "No augmentations (hflip + rotation only)"),
         "augmentation",
         augmentation='augmentation = [ "none",]\naug_prob = [ 1.0,]\n'),
 
     _mk("aug_mixup",
-        "Mixup uniquement",
+        tr("Mixup uniquement", "Mixup only"),
         "augmentation",
         augmentation='augmentation = [ "none", "mixup",]\naug_prob = [ 0.5, 0.5,]\n'),
 
     _mk("aug_cutmix",
-        "CutMix uniquement",
+        tr("CutMix uniquement", "CutMix only"),
         "augmentation",
         augmentation='augmentation = [ "none", "cutmix",]\naug_prob = [ 0.5, 0.5,]\n'),
 
     _mk("aug_resizemix",
-        "ResizeMix uniquement",
+        tr("ResizeMix uniquement", "ResizeMix only"),
         "augmentation",
         augmentation='augmentation = [ "none", "resizemix",]\naug_prob = [ 0.5, 0.5,]\n'),
 
     _mk("aug_cutblur",
-        "CutBlur uniquement",
+        tr("CutBlur uniquement", "CutBlur only"),
         "augmentation",
         augmentation='augmentation = [ "none", "cutblur",]\naug_prob = [ 0.4, 0.6,]\n'),
 
     _mk("aug_all",
-        "Toutes augmentations (none+mixup+cutmix+resizemix+cutblur)",
+        tr("Toutes augmentations (none+mixup+cutmix+resizemix+cutblur)", "All augmentations (none + mixup + cutmix + resizemix + cutblur)"),
         "augmentation",
         augmentation='augmentation = [ "none", "mixup", "cutmix", "resizemix", "cutblur",]\n'
                      'aug_prob = [ 0.4, 0.15, 0.15, 0.15, 0.35,]\n'),
 
     # ── PRECISION (skip on Pascal GTX 10xx) ───────────────────────────────────
     _mk("prec_fp16",
-        "AMP FP16 (requires RTX 20xx+)",
+        tr("AMP FP16 (RTX 20xx ou plus récente requise)", "AMP FP16 (requires RTX 20xx+)"),
         "precision",
         requires_amp=True,
         use_amp=True, use_bf16=False),
 
     _mk("prec_bf16",
-        "AMP BF16 (requires RTX 30xx+)",
+        tr("AMP BF16 (RTX 30xx ou plus récente requise)", "AMP BF16 (requires RTX 30xx+)"),
         "precision",
         requires_amp=True,
         use_amp=True, use_bf16=True),
 
     _mk("prec_tf32",
-        "TF32 fast_matmul (requires RTX 30xx+)",
+        tr("TF32 fast_matmul (RTX 30xx ou plus récente requise)", "TF32 fast_matmul (requires RTX 30xx+)"),
         "precision",
         requires_amp=True,
         fast_matmul=True),
 
     # ── SYSTEM SETTINGS ───────────────────────────────────────────────────────
     _mk("sys_warmup_500",
-        "warmup_iter=500 (warm-up LR)",
+        tr("warmup_iter=500 (montée progressive du LR)", "warmup_iter=500 (warm-up LR)"),
         "system",
         warmup_iter=500),
 
     _mk("sys_ema_off",
-        "EMA désactivé (ema=0)",
+        tr("EMA désactivé (ema=0)", "EMA disabled (ema=0)"),
         "system",
         ema=0.0),
 
     _mk("sys_ema_09",
-        "EMA conservateur (ema=0.9)",
+        tr("EMA conservateur (ema=0.9)", "Conservative EMA (ema=0.9)"),
         "system",
         ema=0.9),
 
     _mk("sys_grad_clip",
-        "Gradient clipping activé",
+        tr("Gradient clipping activé", "Gradient clipping enabled"),
         "system",
         grad_clip=True),
 
     _mk("sys_batch2_accum2",
-        "batch=2/accumulate=2 (effective batch=4, moins de VRAM)",
+        tr("batch=2/accumulate=2 (effective batch=4, moins de VRAM)", "batch=2/accumulate=2 (effective batch=4, less VRAM)"),
         "system",
         batch_size=2, accumulate=2),
 
     _mk("sys_batch8",
-        "batch=8/accumulate=1 (plus stable, plus de VRAM)",
+        tr("batch=8/accumulate=1 (plus stable, plus de VRAM)", "batch=8/accumulate=1 (more stable, more VRAM)"),
         "system",
         batch_size=8, accumulate=1),
 
     _mk("sys_patch64",
-        "patch_size=64 (moins de VRAM, contexte réduit)",
+        tr("patch_size=64 (moins de VRAM, contexte réduit)", "patch_size=64 (less VRAM, less context)"),
         "system",
         patch_size=64),
 
     _mk("sys_patch128",
-        "patch_size=128 (plus de VRAM, meilleur contexte)",
+        tr("patch_size=128 (plus de VRAM, meilleur contexte)", "patch_size=128 (more VRAM, more context)"),
         "system",
         patch_size=128,
         batch_size=2),
 
     _mk("sys_compile",
-        "torch.compile=true (requires RTX + PyTorch 2.x)",
+        tr("torch.compile=true (RTX et PyTorch 2.x requis)", "torch.compile=true (requires RTX + PyTorch 2.x)"),
         "system",
         requires_compile=True,
         compile_=True),
@@ -776,7 +781,7 @@ def _run_upscale_test(test_name: str, model_path: Path,
             return {"status": "ok", "output": str(out_img), "size_kb": sz // 1024}
         else:
             reason = (r.stdout + r.stderr).strip()[-400:]
-            print(f"    [upscale] ERREUR — {reason[:120]}", flush=True)
+            print(tr(f"    [upscale] ERREUR — {reason[:120]}", f"    [upscale] ERROR — {reason[:120]}"), flush=True)
             return {"status": "error", "reason": reason}
     except subprocess.TimeoutExpired:
         return {"status": "timeout"}
@@ -1036,14 +1041,14 @@ def main():
 
     print(f"GPU : {gpu_name}  (sm_{cc[0]}{cc[1]})")
     if is_pascal:
-        print("Pascal détecté → tests AMP/BF16/compile marqués skip\n")
+        print(tr("Pascal détecté → tests AMP/BF16/compile marqués skip\n", "Pascal detected → skipping AMP/BF16/compile tests\n"))
 
     # Checks
     if not NEOSR_PYTHON.exists():
-        print(f"[ERREUR] neosr venv introuvable : {NEOSR_PYTHON}", file=sys.stderr)
+        print(tr(f"[ERREUR] neosr venv introuvable : {NEOSR_PYTHON}", f"[ERROR] NeoSR venv not found: {NEOSR_PYTHON}"), file=sys.stderr)
         sys.exit(1)
     if not TRAIN_SCRIPT.exists():
-        print(f"[ERREUR] train.py introuvable : {TRAIN_SCRIPT}", file=sys.stderr)
+        print(tr(f"[ERREUR] train.py introuvable : {TRAIN_SCRIPT}", f"[ERROR] train.py not found: {TRAIN_SCRIPT}"), file=sys.stderr)
         sys.exit(1)
 
     # Output dir
@@ -1057,12 +1062,15 @@ def main():
         names = {n.strip() for n in args.tests.split(",")}
         tests_to_run = [t for t in tests_to_run if t["name"] in names]
         if not tests_to_run:
-            print(f"[ERREUR] Aucun test trouvé parmi : {args.tests}", file=sys.stderr)
+            print(tr(f"[ERREUR] Aucun test trouvé parmi : {args.tests}", f"[ERROR] No tests found in: {args.tests}"), file=sys.stderr)
             sys.exit(1)
     if args.category:
         tests_to_run = [t for t in tests_to_run if t["category"] == args.category]
         if not tests_to_run:
-            print(f"[ERREUR] Aucun test dans la catégorie '{args.category}'", file=sys.stderr)
+            print(tr(
+                f"[ERREUR] Aucun test dans la catégorie '{args.category}'",
+                f"[ERROR] No tests in category '{args.category}'",
+            ), file=sys.stderr)
             sys.exit(1)
 
     test_image = Path(args.test_image)
@@ -1074,10 +1082,16 @@ def main():
                  if (t["requires_amp"] or t["requires_compile"]) and is_pascal)
     n_run  = len(tests_to_run) - n_skip
     eta_min = n_run * args.n_iter / 11.86 / 60
-    print(f"Tests sélectionnés : {len(tests_to_run)}"
-          f" ({n_skip} skippés Pascal) → {n_run} à lancer")
-    print(f"ETA estimée : ~{eta_min:.0f} min (base compact 11.86 it/s)")
-    print(f"Résultats   : {result_file}\n")
+    print(tr(
+        f"Tests sélectionnés : {len(tests_to_run)}"
+        f" ({n_skip} skippés Pascal) → {n_run} à lancer",
+        f"Selected tests: {len(tests_to_run)} ({n_skip} skipped on Pascal) → {n_run} to run",
+    ))
+    print(tr(
+        f"ETA estimée : ~{eta_min:.0f} min (base compact 11.86 it/s)",
+        f"Estimated time: ~{eta_min:.0f} min (compact baseline: 11.86 it/s)",
+    ))
+    print(tr(f"Résultats   : {result_file}\n", f"Results: {result_file}\n"))
 
     results: list[dict] = []
     for i, test in enumerate(tests_to_run, 1):
@@ -1126,15 +1140,15 @@ def main():
 
     # Final report
     print("\n" + "=" * 70)
-    print(f"RÉSUMÉ — {len(results)} tests")
+    print(tr(f"RÉSUMÉ — {len(results)} tests", f"SUMMARY — {len(results)} tests"))
     print("=" * 70)
     ok_count = sum(1 for r in results if r["status"] == "ok")
     err_count = sum(1 for r in results if r["status"] == "error")
     skip_count = sum(1 for r in results if r["status"] == "skip")
     print(f"  ✅ OK     : {ok_count}")
-    print(f"  ❌ Erreur : {err_count}")
-    print(f"  ⏭ Skip   : {skip_count}")
-    print(f"\nRésultats sauvegardés dans : {result_file}")
+    print(tr(f"  ❌ Erreur : {err_count}", f"  ❌ Errors : {err_count}"))
+    print(tr(f"  ⏭ Skip   : {skip_count}", f"  ⏭ Skipped: {skip_count}"))
+    print(tr(f"\nRésultats sauvegardés dans : {result_file}", f"\nResults saved to: {result_file}"))
     print(f"JSON                       : {json_file}")
 
 

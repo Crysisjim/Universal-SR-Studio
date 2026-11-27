@@ -336,9 +336,9 @@ class GenLQPage(QWidget):
         self.img_paths_box = QWidget(); img_v = QVBoxLayout(self.img_paths_box)
         img_v.setContentsMargins(0, 0, 0, 0); img_v.setSpacing(4)
         v.addWidget(self.img_paths_box)
-        self.hq = self._path_row(img_v, "Source (HQ) :", "gen_hq")
+        self.hq = self._path_row(img_v, tr("Source (HQ) :", "Source (HQ):"), "gen_hq")
         self.hq.setToolTip(tr("Dossier d'images haute qualité (la référence). Elles ne sont jamais modifiées.", "High-quality image folder (the reference). They are never modified."))
-        self.lq = self._path_row(img_v, "Destination (LQ) :", "gen_lq")
+        self.lq = self._path_row(img_v, tr("Destination (LQ) :", "Destination (LQ):"), "gen_lq")
         self.lq.setToolTip(tr("Dossier où écrire les images dégradées (basse qualité) générées.", "Folder to write the generated degraded (low-quality) images."))
 
         # paths — Vidéo mode
@@ -500,7 +500,7 @@ class GenLQPage(QWidget):
 
         # scale + method
         sm = QHBoxLayout(); v.addLayout(sm)
-        sm.addWidget(QLabel("Scale :"))
+        sm.addWidget(QLabel(tr("Échelle :", "Scale:")))
         self.scale = QComboBox(); self.scale.addItems(["1", "2", "3", "4", "6", "8"])
         self.scale.setCurrentText(str(settings.get("gen_scale", "4"))); self.scale.setFixedWidth(60)
         self.scale.setToolTip(tr("Facteur de réduction HQ→LQ. Scale 4 = la LQ fait 1/4 de la taille\n"

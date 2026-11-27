@@ -360,8 +360,12 @@ class PublishPage(QWidget):
         self.f_name.setText(d["exp_name"])
         if d.get("config_path") and os.path.isfile(d["config_path"]):
             info = _parse_config(d["config_path"])
-            self.info_lbl.setText(f"Config : {os.path.basename(d['config_path'])} | Arch : {info.get('arch','?')} | "
-                                  f"Scale : {info.get('scale','?')}x | " + tr("Losses", "Losses") + f" : {info.get('losses_summary','?')}")
+            self.info_lbl.setText(tr(
+                f"Config : {os.path.basename(d['config_path'])} | Arch : {info.get('arch','?')} | "
+                f"Scale : {info.get('scale','?')}x | Losses : {info.get('losses_summary','?')}",
+                f"Config: {os.path.basename(d['config_path'])} | Arch: {info.get('arch', '?')} | "
+                f"Scale: {info.get('scale', '?')}x | Losses: {info.get('losses_summary','?')}",
+            ))
         else:
             self.info_lbl.setText(tr("Config introuvable — utilisez « 📄 Config… » pour la retrouver.",
                                      "Config not found — use “📄 Config…” to locate it."))

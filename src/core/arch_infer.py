@@ -18,6 +18,11 @@ from __future__ import annotations
 import math
 import re
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 
 #: Archs that take a single image. MoTSR is a video model (5 frames + recurrence) and
 #: only runs through Quick Upscale's sequence pipeline.
@@ -123,8 +128,11 @@ def _build_dat_iln(state_dict):
             if {k: tuple(v.shape) for k, v in net.state_dict().items()} == want:
                 net.load_state_dict(dict(state_dict), strict=True)
                 return net, s, {"scale": s, "preset": name, "upsampler": upsampler}
-    raise RuntimeError("DAT-iLN : aucun preset du moteur (dat_iln / _s / _2 / _light) ne "
-                       "correspond à ces poids (hyper-paramètres modifiés ?)")
+    raise RuntimeError(tr(
+        "DAT-iLN : aucun preset du moteur (dat_iln / _s / _2 / _light) ne "
+        "correspond à ces poids (hyper-paramètres modifiés ?)",
+        "DAT-iLN: no engine preset (dat_iln / _s / _2 / _light) matches these weights (custom hyperparameters?)",
+    ))
 
 
 def nerve_kwargs(sd) -> dict:
@@ -532,9 +540,10 @@ def build(arch: str, state_dict):
             mod = importlib.import_module(f"traiNNer.archs.{arch}_arch")
         except ImportError:
             raise RuntimeError(
-                f"{arch.upper()} reconnu, mais le fichier de son architecture est absent de "
-                f"cette installation (réinstallez l'app). / {arch.upper()} detected, but its "
-                "architecture file is missing from this installation (reinstall the app).")
+                tr(
+                    f"{arch.upper()} reconnu, mais le fichier de son architecture est absent de cette installation (réinstallez l'app).",
+                    f"{arch.upper()} detected, but its architecture file is missing. Reinstall the app.",
+                ))
         kw = wsr_kwargs(state_dict) if arch == "wsr" else dual_kwargs(state_dict)
         extra = {"use_checkpoint": False} if arch == "dual" else {}
         model = getattr(mod, kw["preset"])(scale=kw["scale"], **extra)
@@ -545,9 +554,10 @@ def build(arch: str, state_dict):
             from traiNNer.archs.pulse_arch import PULSE
         except ImportError:
             raise RuntimeError(
-                "PULSE reconnu, mais le fichier de son architecture est absent de cette "
-                "installation (réinstallez l'app). / PULSE detected, but its architecture "
-                "file is missing from this installation (reinstall the app).")
+                tr(
+                    "PULSE reconnu, mais le fichier de son architecture est absent de cette installation (réinstallez l'app).",
+                    "PULSE detected, but its architecture file is missing. Reinstall the app.",
+                ))
         kw = pulse_kwargs(state_dict)
         model = PULSE(in_ch=kw["in_ch"], out_ch=kw["out_ch"], dim=kw["dim"],
                       n_blocks=kw["n_blocks"], upscale=kw["scale"])
@@ -567,18 +577,20 @@ def build(arch: str, state_dict):
             from traiNNer.archs.wiresr_arch import wiresr as factory
         except ImportError:
             raise RuntimeError(
-                "WireSR reconnu, mais le fichier de son architecture est absent de cette "
-                "installation (réinstallez l'app). / WireSR detected, but its architecture "
-                "file is missing from this installation (reinstall the app).")
+                tr(
+                    "WireSR reconnu, mais le fichier de son architecture est absent de cette installation (réinstallez l'app).",
+                    "WireSR detected, but its architecture file is missing. Reinstall the app.",
+                ))
         kw = wiresr_kwargs(state_dict)
     elif arch == "fdat_rd":
         try:
             from traiNNer.archs.fdat_rd_arch import FDATRD as factory
         except ImportError:
             raise RuntimeError(
-                "FDAT-RD reconnu, mais le fichier de son architecture est absent de cette "
-                "installation (réinstallez l'app). / FDAT-RD detected, but its architecture "
-                "file is missing from this installation (reinstall the app).")
+                tr(
+                    "FDAT-RD reconnu, mais le fichier de son architecture est absent de cette installation (réinstallez l'app).",
+                    "FDAT-RD detected, but its architecture file is missing. Reinstall the app.",
+                ))
         kw = fdat_rd_kwargs(state_dict)
     elif arch in ("tfdat", "tfdatv2"):
         # Both classes force strict=False in their own load_state_dict (to accept FDAT
@@ -593,16 +605,19 @@ def build(arch: str, state_dict):
         own = set(model.state_dict()) - {"upsampler.MetaUpsample"}
         ckpt = set(state_dict) - {"upsampler.MetaUpsample"}
         if own != ckpt:
-            raise RuntimeError(f"{arch.upper()} : reconstruction incomplète — manquantes "
-                               f"{sorted(own - ckpt)[:3]}, inattendues {sorted(ckpt - own)[:3]}")
+            raise RuntimeError(tr(
+                f"{arch.upper()} : reconstruction incomplète — manquantes "
+                f"{sorted(own - ckpt)[:3]}, inattendues {sorted(ckpt - own)[:3]}",
+                f"{arch.upper()}: incomplete reconstruction — missing {sorted(own - ckpt)[:3]}, unexpected {sorted(ckpt - own)[:3]}",
+            ))
         model.load_state_dict(dict(state_dict))
         bad = [k for k, v in model.state_dict().items()
                if k in state_dict and tuple(v.shape) != tuple(state_dict[k].shape)]
         if bad:
-            raise RuntimeError(f"{arch.upper()} : formes incompatibles {bad[:3]}")
+            raise RuntimeError(tr(f"{arch.upper()} : formes incompatibles {bad[:3]}", f"{arch.upper()}: incompatible shapes {bad[:3]}"))
         return model, kw["scale"], kw
     else:
-        raise ValueError(f"arch non gérée par arch_infer : {arch}")
+        raise ValueError(tr(f"arch non gérée par arch_infer : {arch}", f"Architecture not supported by arch_infer: {arch}"))
     model = factory(**kw)
     model.load_state_dict(state_dict, strict=True)
     return model, kw["scale"], kw

@@ -34,6 +34,11 @@ import subprocess
 import argparse
 from pathlib import Path
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 # Racine moteur : ~/USRS (seul dossier généré/utilisé par l'app).
 try:
     from src.core.engine_paths import base_engine_path as _ebp
@@ -354,7 +359,10 @@ def _display_training_line(raw: str, arch: str) -> None:
         if "Start training from epoch" in raw_s:
             ts_m = _RE_TS_DISP.search(raw)
             ts   = ts_m.group(1) if ts_m else ""
-            print(f"{_CC}[{arch}]{_C0} {_CD}{ts}{_C0} | {_CD}Démarrage entraînement...{_C0}",
+            print(tr(
+                f"{_CC}[{arch}]{_C0} {_CD}{ts}{_C0} | {_CD}Démarrage entraînement...{_C0}",
+                f"{_CC}[{arch}]{_C0} {_CD}{ts}{_C0} | {_CD}Starting training...{_C0}",
+            ),
                   flush=True)
         elif raw_s and ("error" in raw_s.lower() or "exception" in raw_s.lower()) \
                 and "logging error" not in raw_s.lower():
@@ -461,7 +469,10 @@ def run_arch_test(cfg: dict, mode_name: str, n_iter: int, timeout: int,
             encoding="utf-8", errors="replace", bufsize=1,
             env=_env,
         )
-        print(f"{_CC}[{name}]{_C0} {_CD}Chargement dataset et modèle...{_C0}", flush=True)
+        print(tr(
+            f"{_CC}[{name}]{_C0} {_CD}Chargement dataset et modèle...{_C0}",
+            f"{_CC}[{name}]{_C0} {_CD}Loading dataset and model...{_C0}",
+        ), flush=True)
         output_lines: list[str] = []
         try:
             for line in proc.stdout:  # type: ignore
@@ -526,7 +537,10 @@ def run_arch_test(cfg: dict, mode_name: str, n_iter: int, timeout: int,
     # Upscale : seulement sur bf16 (ou normal si bf16 absent) pour économiser du temps
     if do_upscale and result["status"] == "ok":
         if not test_img or not Path(test_img).exists():
-            print(f"{_CC}[{name}]{_C0} {_CR}[UPSCALE]{_C0} image test introuvable: {test_img!r}", flush=True)
+            print(tr(
+                f"{_CC}[{name}]{_C0} {_CR}[UPSCALE]{_C0} image test introuvable: {test_img!r}",
+                f"{_CC}[{name}]{_C0} {_CR}[UPSCALE]{_C0} Test image not found: {test_img!r}",
+            ), flush=True)
             result["upscale_test"] = {"status": "no_img"}
         else:
             models_dir = exp_dir / "models"
@@ -538,7 +552,10 @@ def run_arch_test(cfg: dict, mode_name: str, n_iter: int, timeout: int,
                         ckpt = candidates[-1]
                         break
             if ckpt:
-                print(f"{_CC}[{name}]{_C0} {_CD}Test upscale:{_C0} {ckpt.name}", flush=True)
+                print(tr(
+                    f"{_CC}[{name}]{_C0} {_CD}Test upscale:{_C0} {ckpt.name}",
+                    f"{_CC}[{name}]{_C0} {_CD}Upscale test:{_C0} {ckpt.name}",
+                ), flush=True)
                 up_out = output_dir / "upscale_tests" / f"RBench_{run_name}_{ckpt.stem}.png"
                 up_out.parent.mkdir(parents=True, exist_ok=True)
                 try:
@@ -561,7 +578,10 @@ def run_arch_test(cfg: dict, mode_name: str, n_iter: int, timeout: int,
                     result["upscale_test"] = {"status": "error", "error": str(e)}
                     print(f"{_CC}[{name}]{_C0} {_CR}[UPSCALE ERR]{_C0} {e}", flush=True)
             else:
-                print(f"{_CC}[{name}]{_C0} {_CR}[UPSCALE]{_C0} aucun checkpoint dans {models_dir}", flush=True)
+                print(tr(
+                    f"{_CC}[{name}]{_C0} {_CR}[UPSCALE]{_C0} aucun checkpoint dans {models_dir}",
+                    f"{_CC}[{name}]{_C0} {_CR}[UPSCALE]{_C0} No checkpoint in {models_dir}",
+                ), flush=True)
                 result["upscale_test"] = {"status": "no_ckpt"}
 
     if exp_dir.exists():
@@ -602,7 +622,7 @@ def _update_coffre(result: dict, all_results: list, coffre_path: "Path | None" =
 
         coffre_path.write_text(text, encoding="utf-8")
     except Exception as e:
-        print(f"[COFFRE] Erreur: {e}", flush=True)
+        print(tr(f"[COFFRE] Erreur: {e}", f"[VAULT] Error: {e}"), flush=True)
 
 
 def _format_coffre_row(r: dict) -> str:
@@ -718,19 +738,28 @@ def main() -> None:
     print(f"[INFO] traiNNer-redux : {REDUX_PATH}", flush=True)
     print(f"[INFO] Python venv    : {REDUX_PYTHON}", flush=True)
     if not REDUX_PATH.exists():
-        print(f"[ERREUR] Dossier traiNNer-redux introuvable : {REDUX_PATH}", flush=True)
-        print("         Vérifiez que traiNNer-redux est installé dans ~/USRS/traiNNer-redux/",
+        print(tr(
+            f"[ERREUR] Dossier traiNNer-redux introuvable : {REDUX_PATH}",
+            f"[ERROR] traiNNer-redux folder not found: {REDUX_PATH}",
+        ), flush=True)
+        print(tr(
+            "         Vérifiez que traiNNer-redux est installé dans ~/USRS/traiNNer-redux/",
+            "         Check that traiNNer-redux is installed in ~/USRS/traiNNer-redux/",
+        ),
               flush=True)
         sys.exit(1)
     if not TRAIN_SCRIPT.exists():
-        print(f"[ERREUR] train.py introuvable : {TRAIN_SCRIPT}", flush=True)
+        print(tr(f"[ERREUR] train.py introuvable : {TRAIN_SCRIPT}", f"[ERROR] train.py not found: {TRAIN_SCRIPT}"), flush=True)
         sys.exit(1)
     if not REDUX_PYTHON.exists():
-        print(f"[ERREUR] Venv Python introuvable. Chemins essayés :", flush=True)
+        print(tr(f"[ERREUR] Venv Python introuvable. Chemins essayés :", f"[ERROR] Python venv not found. Paths checked:"), flush=True)
         for p in [REDUX_PATH / d / s / "python.exe"
                   for d in ("venv", ".venv") for s in ("Scripts", "bin")]:
             print(f"         {p}  {'✓' if p.exists() else '✗'}", flush=True)
-        print("         Créez le venv : cd ~/USRS/traiNNer-redux && python -m venv venv",
+        print(tr(
+            "         Créez le venv : cd ~/USRS/traiNNer-redux && python -m venv venv",
+            "         Create the venv: cd ~/USRS/traiNNer-redux && python -m venv venv",
+        ),
               flush=True)
         sys.exit(1)
     print(f"[INFO] train.py       : {TRAIN_SCRIPT}  ✓", flush=True)
@@ -739,9 +768,12 @@ def main() -> None:
     active_modes = [m.strip().lower() for m in args.modes.split(",") if m.strip()]
     invalid = [m for m in active_modes if m not in _PRECISION_MODES]
     if invalid:
-        print(f"[ERROR] Modes inconnus: {invalid}. Valides: {list(_PRECISION_MODES)}")
+        print(tr(
+            f"[ERROR] Modes inconnus: {invalid}. Valides: {list(_PRECISION_MODES)}",
+            f"[ERROR] Unknown modes: {invalid}. Valid modes: {list(_PRECISION_MODES)}",
+        ))
         sys.exit(1)
-    print(f"[INFO] Modes actifs: {active_modes}", flush=True)
+    print(tr(f"[INFO] Modes actifs: {active_modes}", f"[INFO] Active modes: {active_modes}"), flush=True)
 
     out_dir = Path(args.output_dir) if args.output_dir else (
         _ENG_ROOT / "benchmark_results" / "redux_bench"
@@ -751,14 +783,14 @@ def main() -> None:
 
     if args.reset and state_path.exists():
         state_path.unlink()
-        print("[RESET] État effacé.", flush=True)
+        print(tr("[RESET] État effacé.", "[RESET] State cleared."), flush=True)
 
     state: dict = {}
     if state_path.exists() and not args.reset:
         try:
             state = json.loads(state_path.read_text(encoding="utf-8"))
             n_prev = len(state.get("completed", {}))
-            print(f"[RESUME] {n_prev} tests déjà complétés.", flush=True)
+            print(tr(f"[RESUME] {n_prev} tests déjà complétés.", f"[RESUME] {n_prev} tests already completed."), flush=True)
         except Exception:
             state = {}
 
@@ -777,7 +809,7 @@ def main() -> None:
 
     coffre = Path(args.coffre_path) if args.coffre_path else None
     if coffre:
-        print(f"[INFO] Coffre: {coffre}", flush=True)
+        print(tr(f"[INFO] Coffre: {coffre}", f"[INFO] Vault: {coffre}"), flush=True)
 
     arch_filter = [x.strip() for x in args.tests.split(",") if x.strip()]
     arch_todo   = [a for a in ARCH_LIST if not arch_filter or a["name"] in arch_filter]
@@ -791,7 +823,10 @@ def main() -> None:
 
     n_done  = len(state["completed"])
     n_total = len(todo) + n_done
-    print(f"[INFO] {len(todo)} tests à faire (archs×modes), {n_done} déjà complétés.", flush=True)
+    print(tr(
+        f"[INFO] {len(todo)} tests à faire (archs×modes), {n_done} déjà complétés.",
+        f"[INFO] {len(todo)} tests to run (architectures × modes), {n_done} already completed.",
+    ), flush=True)
 
     for i, (cfg, mode_name) in enumerate(todo, start=1):
         name      = cfg["name"]
@@ -855,7 +890,7 @@ def main() -> None:
                        indent=2, ensure_ascii=False),
             encoding="utf-8",
         )
-        print(f"\n[RAPPORT] {rpt}", flush=True)
+        print(tr(f"\n[RAPPORT] {rpt}", f"\n[REPORT] {rpt}"), flush=True)
         print(f"[JSON]    {js}",    flush=True)
         print(txt, flush=True)
 
@@ -866,11 +901,17 @@ def main() -> None:
     if not args.chain_features:
         pass
     elif not feat_script.exists():
-        print(f"[AUTO-CHAIN] Script introuvable: {feat_script} — skipping.", flush=True)
+        print(tr(
+            f"[AUTO-CHAIN] Script introuvable: {feat_script} — skipping.",
+            f"[AUTO-CHAIN] Script not found: {feat_script} — skipping.",
+        ), flush=True)
     else:
         ok_results = [r for r in all_results if r.get("status") == "ok" and r.get("avg_itps")]
         if not ok_results:
-            print("[AUTO-CHAIN] Aucun résultat OK — feature bench non lancé.", flush=True)
+            print(tr(
+                "[AUTO-CHAIN] Aucun résultat OK — feature bench non lancé.",
+                "[AUTO-CHAIN] No successful results — feature benchmark skipped.",
+            ), flush=True)
         else:
             # Préférer BF16 pour le classement de vitesse ; fallback sur tous modes
             bf16_ok      = [r for r in ok_results if r.get("mode") == "bf16"]
@@ -884,8 +925,11 @@ def main() -> None:
             ref_mode     = fastest.get("mode", "?")
 
             print(f"\n{'='*65}", flush=True)
-            print(f"[AUTO-CHAIN] Arch la plus rapide ({ref_mode.upper()}): {fastest_name}  "
-                  f"({fastest['avg_itps']:.3f} it/s)", flush=True)
+            print(tr(
+                f"[AUTO-CHAIN] Arch la plus rapide ({ref_mode.upper()}): {fastest_name}  "
+                f"({fastest['avg_itps']:.3f} it/s)",
+                f"[AUTO-CHAIN] Fastest architecture ({ref_mode.upper()}): {fastest_name}  ({fastest['avg_itps']:.3f} it/s)",
+            ), flush=True)
             print(f"[AUTO-CHAIN] → feature bench  arch={fastest_name}  "
                   f"cl={fastest_cl}  lq={fastest_lq}  bat={fastest_bat}", flush=True)
 

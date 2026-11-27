@@ -23,6 +23,11 @@ import re
 import math
 import traceback
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 if hasattr(sys.stderr, "reconfigure"):
@@ -59,7 +64,7 @@ try:
     import numpy as np
     from PIL import Image
 except ImportError as e:
-    print(json.dumps({"status": "fatal", "msg": f"Import error: {e}"}), flush=True)
+    print(json.dumps({"status": "fatal", "msg": tr(f"Erreur d’importation : {e}", f"Import error: {e}")}), flush=True)
     sys.exit(1)
 
 # ── Global state ──────────────────────────────────────────────────────────────
@@ -614,7 +619,7 @@ def _build_general_model(arch: str, sd: dict, scale: int):
                         window_size=window_size, mlp_ratio=mlp_ratio, upscale=scale,
                         upsampler=upsampler, resi_connection=resi_connection), 1
 
-    raise ValueError(f"Arch non supportée dans ce worker: {arch}")
+    raise ValueError(tr(f"Arch non supportée dans ce worker: {arch}", f"Architecture not supported by this worker: {arch}"))
 
 
 # stdout carries the JSON protocol only: any other print() (an arch constructor, e.g.
@@ -705,8 +710,11 @@ def build_extra(arch, sd, scale_hint=0):
                 return m, s
             except Exception:
                 continue
-    raise RuntimeError(f"{arch} : aucun scale ({tried}) ne charge ces poids avec les "
-                       "réglages NeoSR par défaut (hyper-paramètres modifiés ?)")
+    raise RuntimeError(tr(
+        f"{arch} : aucun scale ({tried}) ne charge ces poids avec les "
+        "réglages NeoSR par défaut (hyper-paramètres modifiés ?)",
+        f"{arch}: no scale ({tried}) can load these weights using the default NeoSR settings (custom hyperparameters?)",
+    ))
 
 def _load_state_dict(path: str) -> dict:
     if path.endswith(".safetensors"):
@@ -814,7 +822,7 @@ def cmd_init(payload: dict) -> None:
     _scale_hint = int(payload.get("scale_hint", 0))
 
     if not os.path.isfile(model_path):
-        _emit({"status": "error", "msg": f"Modèle introuvable : {model_path}"})
+        _emit({"status": "error", "msg": tr(f"Modèle introuvable : {model_path}", f"Model not found: {model_path}")})
         return
 
     _device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -831,7 +839,7 @@ def cmd_init(payload: dict) -> None:
     try:
         sd = _load_state_dict(model_path)
     except Exception as e:
-        _emit({"status": "error", "msg": f"Chargement state_dict : {e}"})
+        _emit({"status": "error", "msg": tr(f"Chargement state_dict : {e}", f"Could not load state_dict: {e}")})
         return
 
     # ── ESC (arch historique de ce worker) — inchangé ──────────────────────────
@@ -840,7 +848,7 @@ def cmd_init(payload: dict) -> None:
             params = _infer_esc_params(sd)
             _scale = params["upscaling_factor"]
         except Exception as e:
-            _emit({"status": "error", "msg": f"Détection paramètres ESC : {e}"})
+            _emit({"status": "error", "msg": tr(f"Détection paramètres ESC : {e}", f"Could not detect ESC parameters: {e}")})
             return
 
         try:
@@ -860,7 +868,7 @@ def cmd_init(payload: dict) -> None:
             _model.load_state_dict(sd, strict=True)
             _model = _model.to(_device).eval()
         except Exception as e:
-            _emit({"status": "error", "msg": f"Chargement modèle ESC : {e}\n{traceback.format_exc()}"})
+            _emit({"status": "error", "msg": tr(f"Chargement modèle ESC : {e}\n{traceback.format_exc()}", f"Could not load the ESC model: {e}\n{traceback.format_exc()}")})
             return
 
         _arch = "ESC"
@@ -874,7 +882,7 @@ def cmd_init(payload: dict) -> None:
             _m, _scale = build_extra(_extra, sd, _scale_hint)
             _model = _m.to(_device).eval()
         except Exception as e:
-            _emit({"status": "error", "msg": f"Chargement modèle {_extra} : {e}"})
+            _emit({"status": "error", "msg": tr(f"Chargement modèle {_extra} : {e}", f"Could not load the {_extra} model: {e}")})
             return
         _arch = _extra
         _emit({"status": "ready", "arch": _arch, "scale": _scale})
@@ -903,7 +911,7 @@ def cmd_init(payload: dict) -> None:
             _window_size = ws
         except Exception as e:
             _emit({"status": "error",
-                   "msg": f"Chargement modèle {general_arch} : {e}\n{traceback.format_exc()}"})
+                   "msg": tr(f"Chargement modèle {general_arch} : {e}\n{traceback.format_exc()}", f"Could not load the {general_arch} model: {e}\n{traceback.format_exc()}")})
             return
 
         _arch = general_arch
@@ -924,7 +932,7 @@ def cmd_init(payload: dict) -> None:
 def cmd_infer(payload: dict) -> None:
     global _last_hw
     if _model is None:
-        _emit({"status": "error", "msg": "Modèle non initialisé."})
+        _emit({"status": "error", "msg": tr("Modèle non initialisé.", "Model not initialized.")})
         return
 
     input_path  = payload["input"]
@@ -990,7 +998,7 @@ def main_loop() -> None:
         try:
             payload = json.loads(raw)
         except json.JSONDecodeError as e:
-            _emit({"status": "error", "msg": f"JSON invalide : {e}"})
+            _emit({"status": "error", "msg": tr(f"JSON invalide : {e}", f"Invalid JSON: {e}")})
             continue
 
         cmd = payload.get("cmd", "")
@@ -1001,7 +1009,7 @@ def main_loop() -> None:
         elif cmd == "quit":
             sys.exit(0)
         else:
-            _emit({"status": "error", "msg": f"Commande inconnue : {cmd!r}"})
+            _emit({"status": "error", "msg": tr(f"Commande inconnue : {cmd!r}", f"Unknown command: {cmd!r}")})
 
 
 if __name__ == "__main__":

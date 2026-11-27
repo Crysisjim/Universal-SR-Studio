@@ -187,7 +187,7 @@ class ServersDialog(QDialog):
         v.addSpacing(10)
         # ── TensorBoard ──
         self.url = f"http://localhost:{port}"
-        t = QLabel("📊 TensorBoard Data"); t.setStyleSheet("color:#e67e22; font-weight:700; font-size:14px;")
+        t = QLabel(tr("📊 Données TensorBoard", "📊 TensorBoard Data")); t.setStyleSheet("color:#e67e22; font-weight:700; font-size:14px;")
         t.setAlignment(Qt.AlignCenter); v.addWidget(t)
         lk = QLabel(self.url); lk.setStyleSheet("color:#3b8ed0;"); lk.setAlignment(Qt.AlignCenter); v.addWidget(lk)
         _tqr = self._qr_label(self.url)
@@ -585,7 +585,7 @@ class MetricsDialog(QDialog):
             n = len(self.hist.get(k, []))
             counts.append(f"{self._defs[k][0]}: {n}" if n else
                           f"{self._defs[k][0]}: " + tr("masqué (pas de données)", "hidden (no data)"))
-        self.stat.setText("  |  ".join(counts) + "  ·  auto-refresh 5s")
+        self.stat.setText("  |  ".join(counts) + tr("  ·  actualisation auto. 5 s", "  ·  auto-refresh 5s"))
 
 
 class _ZoomImage(QLabel):
@@ -1079,7 +1079,7 @@ class AIDialog(QDialog):
         v = QVBoxLayout(self)
         t = QLabel(tr("🤖 Analyse IA de l'entraînement", "🤖 AI training analysis")); t.setStyleSheet("color:#e67e22; font-weight:700; font-size:14px;")
         t.setAlignment(Qt.AlignCenter); v.addWidget(t)
-        row = QHBoxLayout(); v.addLayout(row); row.addWidget(QLabel("Fournisseur :"))
+        row = QHBoxLayout(); v.addLayout(row); row.addWidget(QLabel(tr("Fournisseur :", "Provider:")))
         from qt_ui.widgets import KeyedCombo
         self.provider = KeyedCombo(list(self._MODELS.keys()))
         self.provider.keyChanged.connect(self._on_provider)

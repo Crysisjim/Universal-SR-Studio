@@ -24,6 +24,11 @@ import sys
 import os
 import json
 import traceback
+
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
 from collections import deque
 
 if hasattr(sys.stdout, "reconfigure"):
@@ -131,7 +136,7 @@ def _init_tf(cmd: dict) -> None:
 def _push_tf(cmd: dict) -> None:
     global _tf_pending
     if _tf_proc is None:
-        _send({"status": "error", "msg": "TF not initialized"})
+        _send({"status": "error", "msg": tr("Temporal Fix non initialisé", "TF not initialized")})
         return
     try:
         write_path = _tf_push_path(cmd["path"])
@@ -198,7 +203,7 @@ def _init_ud(cmd: dict) -> None:
 def _push_ud(cmd: dict) -> None:
     global _ud_pending
     if _ud_proc is None:
-        _send({"status": "error", "msg": "UD not initialized"})
+        _send({"status": "error", "msg": tr("Undistort non initialisé", "UD not initialized")})
         return
     path = cmd["path"]
     try:
@@ -271,7 +276,7 @@ def main() -> None:
         try:
             cmd = json.loads(line)
         except json.JSONDecodeError as e:
-            _send({"status": "error", "msg": f"JSON parse: {e}"})
+            _send({"status": "error", "msg": tr(f"Erreur de lecture du JSON : {e}", f"JSON parse: {e}")})
             continue
 
         op = cmd.get("cmd", "")
@@ -281,7 +286,7 @@ def main() -> None:
 
         handler = _HANDLERS.get(op)
         if handler is None:
-            _send({"status": "error", "msg": f"Unknown command: {op}"})
+            _send({"status": "error", "msg": tr(f"Commande inconnue : {op}", f"Unknown command: {op}")})
             continue
 
         handler(cmd)

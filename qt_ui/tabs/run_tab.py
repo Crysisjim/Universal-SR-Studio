@@ -172,10 +172,10 @@ class RunTab(QWidget):
         self.lbl_gpu.setStyleSheet("color:#2ecc71; font-weight:700;"); self.lbl_gpu.setWordWrap(True)
         v.addWidget(self.lbl_gpu); v.addSpacing(3)
         self.bar_vram, self.val_vram = self._bar_row(v, "VRAM", "#3498db")
-        self.bar_util, self.val_util = self._bar_row(v, "Load", "#e67e22")
-        self.bar_mc, self.val_mc = self._bar_row(v, "MemCtrl", "#9b59b6")
+        self.bar_util, self.val_util = self._bar_row(v, tr("Charge", "Load"), "#e67e22")
+        self.bar_mc, self.val_mc = self._bar_row(v, tr("Ctrl. mém.", "MemCtrl"), "#9b59b6")
         self.bar_pcie, self.val_pcie = self._bar_row(v, "PCIe", "#1abc9c")
-        self.bar_gpw, self.val_gpw = self._bar_row(v, "Power", "#e74c3c")
+        self.bar_gpw, self.val_gpw = self._bar_row(v, tr("Puissance", "Power"), "#e74c3c")
         v.addStretch(1)
         self.lbl_gtemp = QLabel("-- °C"); self.lbl_gtemp.setAlignment(Qt.AlignCenter)
         self.lbl_gtemp.setStyleSheet("font-size:16px; font-weight:700;"); v.addWidget(self.lbl_gtemp)
@@ -192,9 +192,9 @@ class RunTab(QWidget):
         v.addWidget(self.lbl_cpu); v.addSpacing(3)
         self.bar_cpu, self.val_cpu = self._bar_row(v, "CPU", "#2ecc71")
         self.bar_ram, self.val_ram = self._bar_row(v, "RAM", "#3498db")
-        self.bar_disk, self.val_disk = self._bar_row(v, "DISK", "#95a5a6")
+        self.bar_disk, self.val_disk = self._bar_row(v, tr("DISQUE", "DISK"), "#95a5a6")
         self.bar_freq, self.val_freq = self._bar_row(v, "Freq", "#f39c12")
-        self.bar_cpw, self.val_cpw = self._bar_row(v, "Power", "#c0392b")
+        self.bar_cpw, self.val_cpw = self._bar_row(v, tr("Puissance", "Power"), "#c0392b")
         v.addStretch(1)
         self.lbl_ctemp = QLabel("-- °C"); self.lbl_ctemp.setAlignment(Qt.AlignCenter)
         self.lbl_ctemp.setStyleSheet("font-size:16px; font-weight:700;"); v.addWidget(self.lbl_ctemp)
@@ -227,7 +227,7 @@ class RunTab(QWidget):
             if key == "python_path" and e.isReadOnly():
                 b.setEnabled(False)
             g.addWidget(b, i, 2)
-        load = QPushButton("Load"); load.setFixedWidth(56)
+        load = QPushButton(tr("Ouvrir", "Load")); load.setFixedWidth(56)
         load.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Expanding)
         load.setStyleSheet('QPushButton{background:#3a3f4b; color:#fff; border:1px solid #4a4f5b;'
                            ' border-radius:6px; font-weight:700; padding:0;}'
@@ -414,7 +414,10 @@ class RunTab(QWidget):
                                      "permet d'annuler). Pas d'arrêt après un STOP manuel ou un crash.",
                                      "Shuts the computer down 60 s after a training that finished normally (a window\n"
                                      "lets you cancel). No shutdown after a manual STOP or a crash."))
-        self.btn_stop = QPushButton("⏹  STOP & SAVE"); self.btn_stop.setFixedHeight(40); self.btn_stop.setEnabled(False)
+        self.btn_stop = QPushButton(tr(
+            "⏹  ARRÊTER ET SAUVEGARDER",
+            "⏹  STOP & SAVE",
+        )); self.btn_stop.setFixedHeight(40); self.btn_stop.setEnabled(False)
         self.btn_stop.setToolTip(tr("Clic 1 = arrêt propre (sauvegarde modèle + état avant de stopper).\n"
                                  "Clic 2 = arrêt forcé immédiat (KILL, sans sauvegarde).", "Click 1 = clean stop (saves model + state before stopping).\nClick 2 = immediate force stop (KILL, no save)."))
         self.btn_stop.setStyleSheet(
@@ -609,7 +612,7 @@ class RunTab(QWidget):
         self._last_iter = 0
         self._user_stopped = False  # set by _stop() → drives the yellow "interrupted" banner
         self._soft_stop_done = False
-        self.btn_stop.setText("⏹  STOP & SAVE")
+        self.btn_stop.setText(tr("⏹  ARRÊTER ET SAUVEGARDER", "⏹  STOP & SAVE"))
         # reset metrics graph history + best scores for the new run
         for _k in self.hist:
             self.hist[_k] = []
@@ -1339,7 +1342,7 @@ class RunTab(QWidget):
         _tail = "" if code == 0 else f" (code {code})"
         self._append_ansi(f"\x1b[{_col}m== {_icon} " + tr("Terminé", "Finished") + f"{_tail} ==\x1b[0m\n")
         self.btn_start.setEnabled(True); self.btn_stop.setEnabled(False); self._tick.stop()
-        self.btn_stop.setText("⏹  STOP & SAVE"); self._soft_stop_done = False
+        self.btn_stop.setText(tr("⏹  ARRÊTER ET SAUVEGARDER", "⏹  STOP & SAVE")); self._soft_stop_done = False
         try:
             from qt_ui.notify import notify, play_sound
             if self._user_stopped:

@@ -2,6 +2,8 @@ import os
 from PIL import Image
 from concurrent.futures import ThreadPoolExecutor
 
+from src.core.translations import script_tr as tr
+
 class DatasetTools:
     def __init__(self):
         pass
@@ -123,17 +125,17 @@ class DatasetTools:
     def resize_images(self, input_folder, output_folder, max_size, callback=None):
         """Redimensionne les images pour qu'elles rentrent dans max_size x max_size"""
         if not os.path.exists(input_folder):
-            self.log("[ERREUR] Dossier source introuvable.", callback)
+            self.log(tr("[ERREUR] Dossier source introuvable.", "[ERROR] Source folder not found."), callback)
             return
         
         if not os.path.exists(output_folder):
             os.makedirs(output_folder)
-            self.log(f"[INFO] Dossier destination créé : {output_folder}", callback)
+            self.log(tr(f"[INFO] Dossier destination créé : {output_folder}", f"[INFO] Created output folder: {output_folder}"), callback)
 
         files = [f for f in os.listdir(input_folder) if f.lower().endswith(('.png', '.jpg', '.jpeg', '.webp'))]
         total = len(files)
         
-        self.log(f"--- Début Redimensionnement (Max: {max_size}px) ---", callback)
+        self.log(tr(f"--- Début Redimensionnement (Max: {max_size}px) ---", f"--- Resizing (max: {max_size}px) ---"), callback)
 
         # Fonction interne pour le multithreading
         def process_one(filename):
@@ -165,7 +167,10 @@ class DatasetTools:
                 # On pourrait logger chaque fichier mais ça spamme trop l'UI
                 pass 
         
-        self.log(f"[TERMINÉ] Traitement fini. Images sauvegardées dans {output_folder}", callback)
+        self.log(tr(
+            f"[TERMINÉ] Traitement fini. Images sauvegardées dans {output_folder}",
+            f"[DONE] Processing complete. Images saved in {output_folder}",
+        ), callback)
 
 
 def val_scale_mismatch(gt_dirs, lq_dirs, scale, sample=8):

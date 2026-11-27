@@ -22,6 +22,11 @@ import traceback
 import math
 import re
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 # Force UTF-8 stdout
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -45,7 +50,7 @@ try:
     import numpy as np
     from PIL import Image
 except ImportError as e:
-    print(json.dumps({"status": "fatal", "msg": f"Import error: {e}"}), flush=True)
+    print(json.dumps({"status": "fatal", "msg": tr(f"Erreur d’importation : {e}", f"Import error: {e}")}), flush=True)
     sys.exit(1)
 
 
@@ -230,7 +235,7 @@ def cmd_init(payload: dict) -> None:
     _use_amp   = bool(payload.get("use_amp", False))
 
     if not os.path.isfile(model_path):
-        _emit({"status": "error", "msg": f"Model not found: {model_path}"})
+        _emit({"status": "error", "msg": tr(f"Modèle introuvable : {model_path}", f"Model not found: {model_path}")})
         return
 
     _device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -248,7 +253,7 @@ def cmd_init(payload: dict) -> None:
     try:
         sd = _load_state_dict(model_path)
     except Exception as e:
-        _emit({"status": "error", "msg": f"Load state_dict failed: {e}"})
+        _emit({"status": "error", "msg": tr(f"Échec du chargement de state_dict : {e}", f"Load state_dict failed: {e}")})
         return
 
     _scale = _detect_scale(sd)
@@ -286,7 +291,7 @@ def cmd_init(payload: dict) -> None:
             _emit({"status": "ready", "arch": _arch, "scale": _scale, "backend": "figsr-manual"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"FIGSR load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"FIGSR — échec du chargement : {_e}", f"FIGSR load failed: {_e}")})
             return
 
     # 1) GFISRV2 manual — MUST run before spandrel (spandrel misidentifies it as SPAN)
@@ -334,7 +339,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": "gfisrv2-manual"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"GFISRV2 load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"GFISRV2 — échec du chargement : {_e}", f"GFISRV2 load failed: {_e}")})
             return  # ne pas tomber sur SPAN avec des poids incompatibles
 
     # 2) SpanPP manual — AVANT spandrel : spandrel chargerait SpanPP comme SPAN (scale fixe),
@@ -376,7 +381,7 @@ def cmd_init(payload: dict) -> None:
             _emit({"status": "ready", "arch": _arch, "scale": _scale, "backend": "spanpp-manual"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"SpanPP load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"SpanPP — échec du chargement : {_e}", f"SpanPP load failed: {_e}")})
             return
 
     # 2b) SMoSR manual — before spandrel (spandrel misidentifies it)
@@ -414,7 +419,7 @@ def cmd_init(payload: dict) -> None:
             _emit({"status": "ready", "arch": _arch, "scale": _scale, "backend": "smosr-manual"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"SMoSR load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"SMoSR — échec du chargement : {_e}", f"SMoSR load failed: {_e}")})
             return
 
     # 2c) SpanF manual — before spandrel
@@ -438,7 +443,7 @@ def cmd_init(payload: dict) -> None:
             _emit({"status": "ready", "arch": _arch, "scale": _scale, "backend": "spanf-manual"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"SpanF load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"SpanF — échec du chargement : {_e}", f"SpanF load failed: {_e}")})
             return
 
     # 3) Spandrel (universel — pour tout ce qui n'est pas GFISRV2/SpanPP)
@@ -466,7 +471,7 @@ def cmd_init(payload: dict) -> None:
         import arch_infer
         _ai = arch_infer.detect(sd)
         if _ai and _ai not in arch_infer.IMAGE_ARCHS:
-            _emit({"status": "error", "msg": f"{_ai.upper()} est un modèle vidéo : utilisez l'entrée Vidéo de Quick Upscale."})
+            _emit({"status": "error", "msg": tr(f"{_ai.upper()} est un modèle vidéo : utilisez l'entrée Vidéo de Quick Upscale.", f"{_ai.upper()} is a video model. Use video input in Quick Upscale.")})
             return
         if _ai:
             _m, _sc, _kw = arch_infer.build(_ai, sd)
@@ -477,7 +482,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"{_ai}-manual dim={_kw.get('dim', _kw.get('embed_dim'))}"})
             return
     except Exception as _e:
-        _emit({"status": "error", "msg": f"HEART/NERVE load failed: {_e}"})
+        _emit({"status": "error", "msg": tr(f"HEART/NERVE — échec du chargement : {_e}", f"HEART/NERVE load failed: {_e}")})
         return
 
     # 3b) RCAN manual — spandrel mis-detects n_feats for scale-1 (deband) RCAN
@@ -510,7 +515,7 @@ def cmd_init(payload: dict) -> None:
             _emit({"status": "ready", "arch": _arch, "scale": _scale, "backend": "rcan-manual"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"RCAN load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"RCAN — échec du chargement : {_e}", f"RCAN load failed: {_e}")})
             return
 
     # 4) SPANPlus manual (DySample ou conv upsampler) — guard: need feats.* keys
@@ -560,7 +565,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"paragonsr-manual feat={_num_feat} g={_num_groups} b={_num_blocks}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"ParagonSR load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"ParagonSR — échec du chargement : {_e}", f"ParagonSR load failed: {_e}")})
             return
 
     # ── ParagonSR v2 (Phhofm) — dual-path architecture ───────────────────────
@@ -614,7 +619,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"paragonsr2-manual feat={_nf2} var={_var2} g={_ng2} b={_nb2}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"ParagonSR2 load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"ParagonSR2 — échec du chargement : {_e}", f"ParagonSR2 load failed: {_e}")})
             return
 
     # ── MambaIR (ECCV2024) — VSSBlock's SS2D signature ───────────────────────
@@ -666,7 +671,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"mambair-manual embed_dim={_embed_dim} depths={_depths}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"MambaIR load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"MambaIR — échec du chargement : {_e}", f"MambaIR load failed: {_e}")})
             return
 
     # ── MambaIRv2 (CVPR2025) — ASSM/AttentiveLayer signature ─────────────────
@@ -733,7 +738,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"mambairv2-manual embed_dim={_embed_dim} depths={_depths}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"MambaIRv2 load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"MambaIRv2 — échec du chargement : {_e}", f"MambaIRv2 load failed: {_e}")})
             return
 
     # ── ArtCNN ─────────────────────────────────────────────────────────────
@@ -766,7 +771,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"artcnn-manual filters={_filters} n_block={_nb}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"ArtCNN load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"ArtCNN — échec du chargement : {_e}", f"ArtCNN load failed: {_e}")})
             return
 
     # ── LKFMixer ───────────────────────────────────────────────────────────
@@ -804,7 +809,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"lkfmixer-manual channels={_channels} num_block={_nblk}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"LKFMixer load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"LKFMixer — échec du chargement : {_e}", f"LKFMixer load failed: {_e}")})
             return
 
     # ── RTMoSR ─────────────────────────────────────────────────────────────
@@ -841,7 +846,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"rtmosr-manual dim={_dim} n_blocks={_nblocks}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"RTMoSR load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"RTMoSR — échec du chargement : {_e}", f"RTMoSR load failed: {_e}")})
             return
 
     # ── MoSRv2 ─────────────────────────────────────────────────────────────
@@ -892,7 +897,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"mosrv2-manual dim={_dim} n_block={_nblock}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"MoSRv2 load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"MoSRv2 — échec du chargement : {_e}", f"MoSRv2 load failed: {_e}")})
             return
 
     # ── Sebica ─────────────────────────────────────────────────────────────
@@ -912,7 +917,7 @@ def cmd_init(payload: dict) -> None:
             _emit({"status": "ready", "arch": _arch, "scale": _scale, "backend": f"sebica-manual N={_n_val}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"Sebica load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"Sebica — échec du chargement : {_e}", f"Sebica load failed: {_e}")})
             return
 
     # ── LMLT ───────────────────────────────────────────────────────────────
@@ -941,7 +946,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"lmlt-manual dim={_dim} n_blocks={_nblocks}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"LMLT load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"LMLT — échec du chargement : {_e}", f"LMLT load failed: {_e}")})
             return
 
     # ── MAN ────────────────────────────────────────────────────────────────
@@ -971,7 +976,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"man-manual n_feats={_n_feats} nrg={_nrg} nrb={_nrb}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"MAN load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"MAN — échec du chargement : {_e}", f"MAN load failed: {_e}")})
             return
 
     # ── EIMN ───────────────────────────────────────────────────────────────
@@ -1007,7 +1012,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"eimn-manual embed_dims={_embed_dims} num_stages={_num_stages}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"EIMN load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"EIMN — échec du chargement : {_e}", f"EIMN load failed: {_e}")})
             return
 
     # ── ELAN ───────────────────────────────────────────────────────────────
@@ -1038,7 +1043,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"elan-manual c_elan={_c_elan} m_elan={_m_elan}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"ELAN load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"ELAN — échec du chargement : {_e}", f"ELAN load failed: {_e}")})
             return
 
     # ── GateRV3 — SISR span branch + gated U-Net (in_to_dim/sisr_cat_conv) ───
@@ -1091,7 +1096,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"gaterv3-manual dim={_dim} enc={_enc_blocks} dec={_dec_blocks}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"GateRV3 load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"GateRV3 — échec du chargement : {_e}", f"GateRV3 load failed: {_e}")})
             return
 
     # ── HiT-SNG — NGram context window partition (unique to SNG variant) ─────
@@ -1147,7 +1152,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"hit_sng-manual embed_dim={_embed_dim} depths={_depths}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"HiT-SNG load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"HiT-SNG — échec du chargement : {_e}", f"HiT-SNG load failed: {_e}")})
             return
 
     # ── HiT-SIR — Spatial-Channel Correlation (SCC/DFE), no NGram context ────
@@ -1201,7 +1206,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"hit_sir-manual embed_dim={_embed_dim} depths={_depths}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"HiT-SIR load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"HiT-SIR — échec du chargement : {_e}", f"HiT-SIR load failed: {_e}")})
             return
 
     # ── CascadedGaze — NAFNet-style UNet with GlobalContextExtractor blocks ──
@@ -1247,7 +1252,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"cascadedgaze-manual width={_width} enc={_enc_blk_nums}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"CascadedGaze load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"CascadedGaze — échec du chargement : {_e}", f"CascadedGaze load failed: {_e}")})
             return
 
     # ── ESCRealM — ESC-style plk_filter + UniUpsampleV3 (distinct from neosr's
@@ -1313,7 +1318,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"escrealm-manual dim={_dim} n_blocks={_n_blocks} up={_up}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"ESCRealM load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"ESCRealM — échec du chargement : {_e}", f"ESCRealM load failed: {_e}")})
             return
 
     # ── EMT — Efficient Mixed Transformer (TransformerGroup sa_list/mlp_list) ─
@@ -1362,7 +1367,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"emt-manual dim={_dim} n_blocks={_n_blocks} n_layers={_n_layers}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"EMT load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"EMT — échec du chargement : {_e}", f"EMT load failed: {_e}")})
             return
 
     # ── FlexNet — short_cut ConvBlock + LinearPipeline/MetaPipeline body ─────
@@ -1427,7 +1432,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"flexnet-manual dim={_dim} pipeline={_pipeline_type}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"FlexNet load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"FlexNet — échec du chargement : {_e}", f"FlexNet load failed: {_e}")})
             return
 
     # ── SRFormerv2 (traiNNer native) — mixe SwinTransformerBlock (qkv) et
@@ -1505,7 +1510,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"srformerv2-manual embed_dim={_embed_dim} depths={_depths}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"SRFormerv2 load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"SRFormerv2 — échec du chargement : {_e}", f"SRFormerv2 load failed: {_e}")})
             return
 
     # ── SRFormer (spandrel_extra_arches-compatible) — tous les blocs sont PSA_Block ─
@@ -1583,7 +1588,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"srformer-manual embed_dim={_embed_dim} depths={_depths}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"SRFormer load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"SRFormer — échec du chargement : {_e}", f"SRFormer load failed: {_e}")})
             return
 
     # ── DocRes (Restormer-style, traiNNer native) — restauration de document
@@ -1650,7 +1655,7 @@ def cmd_init(payload: dict) -> None:
                    "backend": f"docres-manual dim={_dim} num_blocks={_num_blocks} heads={_heads}"})
             return
         except Exception as _e:
-            _emit({"status": "error", "msg": f"DocRes load failed: {_e}"})
+            _emit({"status": "error", "msg": tr(f"DocRes — échec du chargement : {_e}", f"DocRes load failed: {_e}")})
             return
 
     # ── Block NeoSR-only architectures BEFORE the SPAN fallback ──────────────
@@ -1703,13 +1708,13 @@ def cmd_init(payload: dict) -> None:
     except Exception:
         pass
 
-    _emit({"status": "error", "msg": "Could not load model (spandrel + SPANPlus + SPAN all failed)"})
+    _emit({"status": "error", "msg": tr("Impossible de charger le modèle (échec avec spandrel, SPANPlus et SPAN)", "Could not load model (spandrel + SPANPlus + SPAN all failed)")})
 
 
 def cmd_infer(payload: dict) -> None:
     global _model, _scale, _device, _tile_size, _tile_pad, _use_amp, _last_hw
     if _model is None:
-        _emit({"status": "error", "msg": "Model not loaded — send init first"})
+        _emit({"status": "error", "msg": tr("Modèle non chargé — envoyez d’abord init", "Model not loaded — send init first")})
         return
 
     input_path        = payload["input"]
@@ -1719,7 +1724,7 @@ def cmd_infer(payload: dict) -> None:
     dandere_threshold = float(payload.get("dandere_threshold", 0.02))
 
     if not os.path.isfile(input_path):
-        _emit({"status": "error", "msg": f"Input not found: {input_path}"})
+        _emit({"status": "error", "msg": tr(f"Source introuvable : {input_path}", f"Input not found: {input_path}")})
         return
 
     try:
@@ -1802,8 +1807,11 @@ def cmd_infer(payload: dict) -> None:
                     raise
                 tile = nxt
         if tile != _tile_size:
-            note = (f"[Auto-tile] Mémoire GPU insuffisante en Tile {_tile_size or 0} "
-                    f"→ tuiles de {tile} px pour la suite du lot.")
+            note = (tr(
+                f"[Auto-tile] Mémoire GPU insuffisante en Tile {_tile_size or 0} "
+                f"→ tuiles de {tile} px pour la suite du lot.",
+                f"[Auto-tile] Not enough GPU memory at tile size {_tile_size or 0} → using {tile}px tiles for the rest of the batch.",
+            ))
             _tile_size = tile
 
         out_np  = out.squeeze(0).permute(1, 2, 0).clamp(0, 1).cpu().float().numpy()
@@ -1814,7 +1822,7 @@ def cmd_infer(payload: dict) -> None:
         _emit(reply)
 
     except Exception as e:
-        _emit({"status": "error", "msg": f"Inference error: {traceback.format_exc()}"})
+        _emit({"status": "error", "msg": tr(f"Erreur d’inférence : {traceback.format_exc()}", f"Inference error: {traceback.format_exc()}")})
 
 
 
@@ -1862,7 +1870,7 @@ def main() -> None:
         try:
             msg = json.loads(line)
         except json.JSONDecodeError as e:
-            _emit({"status": "error", "msg": f"JSON parse error: {e}"})
+            _emit({"status": "error", "msg": tr(f"Erreur de lecture du JSON : {e}", f"JSON parse error: {e}")})
             continue
 
         cmd = msg.get("cmd", "")
@@ -1873,7 +1881,7 @@ def main() -> None:
         elif cmd == "quit":
             cmd_quit()
         else:
-            _emit({"status": "error", "msg": f"Unknown command: {cmd}"})
+            _emit({"status": "error", "msg": tr(f"Commande inconnue : {cmd}", f"Unknown command: {cmd}")})
 
 
 if __name__ == "__main__":

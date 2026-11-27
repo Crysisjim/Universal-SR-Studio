@@ -13,6 +13,11 @@ from __future__ import annotations
 
 import os
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 
 def _load_state(pth: str):
     import torch
@@ -56,11 +61,17 @@ def _check_dynamic_onnx(onnx_path, prec, log):
         ro = ort.RunOptions()
         ro.log_severity_level = 4
         sess.run(None, {"input": x}, ro)
-        log("   ✓ ONNX dynamique vérifié (fonctionne à une autre taille que 64x64).")
+        log(tr(
+            "   ✓ ONNX dynamique vérifié (fonctionne à une autre taille que 64x64).",
+            "   ✓ Dynamic ONNX verified at a size other than 64x64.",
+        ))
     except Exception:
-        log("   ⚠ Cet ONNX ne fonctionne qu'en 64x64 : l'architecture (attention à fenêtres) "
+        log(tr(
+            "   ⚠ Cet ONNX ne fonctionne qu'en 64x64 : l'architecture (attention à fenêtres) "
             "fige les formes au tracing. Ré-exportez avec une « taille fixe » égale à la "
-            "résolution d'entrée réelle (ex. 960x540).")
+            "résolution d'entrée réelle (ex. 960x540).",
+            "   ⚠ This ONNX model only works at 64x64: windowed attention fixes the shapes during tracing. Export again with a fixed size matching the input resolution (e.g. 960x540).",
+        ))
 
 
 def _cast_state(state, precision):
@@ -94,7 +105,10 @@ def _build_model(pth, state, opts, log):
         log(f"   arch (spandrel) : {arch_name}  scale={scale}x")
         return model, scale
     except Exception as e:
-        log(f"   spandrel n'a pas reconnu l'architecture ({type(e).__name__}) — essai des archs traiNNer récentes (HEART, NERVE, WireSR, FDAT-RD, MoTSR, WSR, DUAL)…")
+        log(tr(
+            f"   spandrel n'a pas reconnu l'architecture ({type(e).__name__}) — essai des archs traiNNer récentes (HEART, NERVE, WireSR, FDAT-RD, MoTSR, WSR, DUAL)…",
+            f"   spandrel did not recognize the architecture ({type(e).__name__}) — trying recent traiNNer architectures (HEART, NERVE, WireSR, FDAT-RD, MoTSR, WSR, DUAL)…",
+        ))
 
     # 1b) HEART / NERVE (traiNNer-redux master) — hyperparams read from the weights
     try:
@@ -102,7 +116,7 @@ def _build_model(pth, state, opts, log):
         from src.core import arch_infer
         arch = arch_infer.detect(state)
         if arch in arch_infer.SEQUENCE_ARCHS:
-            log(f"   {arch} est un modèle vidéo — exporté par l'export séquence.")
+            log(tr(f"   {arch} est un modèle vidéo — exporté par l'export séquence.", f"   {arch} is a video model — using sequence export."))
             return None, 1
         if arch:
             from src.core import engine_paths as _ep
@@ -113,7 +127,7 @@ def _build_model(pth, state, opts, log):
             log(f"   arch (traiNNer) : {arch.upper()}  scale={scale}x")
             return model.eval(), scale
     except Exception as e:
-        log(f"   HEART/NERVE : construction impossible ({e})")
+        log(tr(f"   HEART/NERVE : construction impossible ({e})", f"   HEART/NERVE: could not build the model ({e})"))
 
     # 2) fallback — bundled GFISRv2 custom arch
     try:
@@ -149,7 +163,7 @@ def _build_model(pth, state, opts, log):
         m.load_state_dict(state, strict=True); m.eval()
         return m, sc
     except Exception as e:
-        log(f"   ❌ Construction du modèle impossible : {e}")
+        log(tr(f"   ❌ Construction du modèle impossible : {e}", f"   ❌ Could not build the model: {e}"))
         return None, 1
 
 
@@ -198,7 +212,7 @@ def _export_sequence_onnx(arch, state, base, out_dir, opts, precision, opset, lo
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     prec = "fp32" if precision == "bf16" or (precision == "fp16" and dev == "cpu") else precision
     if prec != precision:
-        log(f"   ⚠ {precision.upper()} impossible ici — export en FP32.")
+        log(tr(f"   ⚠ {precision.upper()} impossible ici — export en FP32.", f"   ⚠ {precision.upper()} unavailable here — exporting in FP32."))
     model = model.to(dev)
     if prec == "fp16":
         model = model.half()
@@ -216,12 +230,15 @@ def _export_sequence_onnx(arch, state, base, out_dir, opts, precision, opset, lo
             so = ort.SessionOptions(); so.log_severity_level = 4
             s = ort.InferenceSession(path, so, providers=["CPUExecutionProvider"])
             s.run(None, feeds)
-            log("   ✓ ONNX vérifié avec onnxruntime à une autre taille.")
+            log(tr("   ✓ ONNX vérifié avec onnxruntime à une autre taille.", "   ✓ ONNX verified with onnxruntime at another size."))
         except ImportError:
             pass
         except Exception as e:
-            log(f"   ⚠ L'ONNX dynamique refuse une autre taille ({type(e).__name__}) — "
-                f"ré-exportez avec une « taille fixe » (ex. 960x540).")
+            log(tr(
+                f"   ⚠ L'ONNX dynamique refuse une autre taille ({type(e).__name__}) — "
+                f"ré-exportez avec une « taille fixe » (ex. 960x540).",
+                f"   ⚠ Dynamic ONNX rejected another size ({type(e).__name__}) — export again with a fixed size (e.g. 960x540).",
+            ))
 
     npdt = np.float16 if prec == "fp16" else np.float32
     with torch.no_grad():
@@ -255,8 +272,14 @@ def _export_sequence_onnx(arch, state, base, out_dir, opts, precision, opset, lo
             axes["output"] = {2: "out_height", 3: "out_width"}
             torch.onnx.export(Recurrent(), (lr, hr, lr, hr, lr, lr, lr), rec_p, input_names=names,
                               output_names=["output"], dynamic_axes=axes if dyn else None, **kw)
-            log(f"  ✅ {os.path.basename(seed_p)}  (1re frame de chaque scène)")
-            log(f"  ✅ {os.path.basename(rec_p)}  (7 entrées : older/previous LR+HR sortie, current, next, later)")
+            log(tr(
+                f"  ✅ {os.path.basename(seed_p)}  (1re frame de chaque scène)",
+                f"  ✅ {os.path.basename(seed_p)}  (first frame of each scene)",
+            ))
+            log(tr(
+                f"  ✅ {os.path.basename(rec_p)}  (7 entrées : older/previous LR+HR sortie, current, next, later)",
+                f"  ✅ {os.path.basename(rec_p)}  (7 inputs: older/previous LR+HR outputs, current, next, later)",
+            ))
             if dyn:
                 l2 = np.random.rand(1, 3, 72, 96).astype(npdt)
                 h2 = np.random.rand(1, 3, 144, 192).astype(npdt)
@@ -269,8 +292,11 @@ def _export_sequence_onnx(arch, state, base, out_dir, opts, precision, opset, lo
                           input_names=["input"], output_names=["output"],
                           dynamic_axes={"input": {2: "height", 3: "width"},
                                         "output": {2: "out_height", 3: "out_width"}} if dyn else None)
-        log(f"  ✅ {os.path.basename(p)}  (entrée 1x{clip * 3}xHxW = {clip} frames empilées, "
-            f"sortie = frame centrale — format vs-mlrt / VapourKit)")
+        log(tr(
+            f"  ✅ {os.path.basename(p)}  (entrée 1x{clip * 3}xHxW = {clip} frames empilées, "
+            f"sortie = frame centrale — format vs-mlrt / VapourKit)",
+            f"  ✅ {os.path.basename(p)}  (input 1x{clip * 3}xHxW = {clip} stacked frames, output = center frame — vs-mlrt / VapourKit format)",
+        ))
         if dyn:
             _ort_check(p, {"input": np.random.rand(1, clip * 3, 96, 128).astype(npdt)})
     return True
@@ -291,11 +317,14 @@ def convert(pth: str, out_dir: str, opts: dict, log=None) -> bool:
             log(m)
 
     if not os.path.isfile(pth):
-        _log("❌ Modèle source introuvable.")
+        _log(tr("❌ Modèle source introuvable.", "❌ Source model not found."))
         return False
     if str(opts.get("onnx_size") or "").strip() and not _parse_size(opts.get("onnx_size")):
-        _log(f"❌ Taille fixe ONNX invalide : « {opts.get('onnx_size')} » (attendu : 960x540, ou vide "
-             "pour une taille dynamique).")
+        _log(tr(
+            f"❌ Taille fixe ONNX invalide : « {opts.get('onnx_size')} » (attendu : 960x540, ou vide "
+            "pour une taille dynamique).",
+            f"❌ Invalid fixed ONNX size: “{opts.get('onnx_size')}” (expected 960x540, or leave blank for a dynamic size).",
+        ))
         return False
     os.makedirs(out_dir, exist_ok=True)
 
@@ -312,7 +341,10 @@ def convert(pth: str, out_dir: str, opts: dict, log=None) -> bool:
     reals = [f for f in ("pth", "safetensors", "onnx", "ncnn", "trt") if opts.get(f)]
     if not reals:
         reals = ["pth"]
-    _log(f"Précision : {precision.upper()}  ·  Formats : {', '.join(reals)}")
+    _log(tr(
+        f"Précision : {precision.upper()}  ·  Formats : {', '.join(reals)}",
+        f"Precision: {precision.upper()}  ·  Formats: {', '.join(reals)}",
+    ))
 
     # TF32 = faster matmul on Ampere+ during the conversion compute (not a storage dtype).
     try:
@@ -320,18 +352,18 @@ def convert(pth: str, out_dir: str, opts: dict, log=None) -> bool:
         torch.backends.cuda.matmul.allow_tf32 = _tf32
         torch.backends.cudnn.allow_tf32 = _tf32
         if _tf32:
-            _log("TF32 activé (accélère le calcul de conversion sur RTX 3000+).")
+            _log(tr("TF32 activé (accélère le calcul de conversion sur RTX 3000+).", "TF32 enabled (speeds up conversion on RTX 3000+)."))
     except Exception:
         pass
 
-    _log(f"Chargement : {os.path.basename(pth)}")
+    _log(tr(f"Chargement : {os.path.basename(pth)}", f"Loading: {os.path.basename(pth)}"))
     try:
         state = _load_state(pth)
     except Exception as e:
-        _log(f"❌ Chargement échoué : {e}")
+        _log(tr(f"❌ Chargement échoué : {e}", f"❌ Loading failed: {e}"))
         return False
     if not isinstance(state, dict):
-        _log("❌ state_dict introuvable.")
+        _log(tr("❌ state_dict introuvable.", "❌ state_dict not found."))
         return False
 
     base = os.path.splitext(os.path.basename(pth))[0]
@@ -350,7 +382,7 @@ def convert(pth: str, out_dir: str, opts: dict, log=None) -> bool:
 
     # ── weight-only formats ──
     if "pth" in reals:
-        _log(f"→ Sauvegarde PTH ({precision})…")
+        _log(tr(f"→ Sauvegarde PTH ({precision})…", f"→ Saving PTH ({precision})…"))
         try:
             _p = _dest(f"{base}{psfx}.pth")
             torch.save(cast, _p)
@@ -359,7 +391,7 @@ def convert(pth: str, out_dir: str, opts: dict, log=None) -> bool:
             ok = False; _log(f"  ❌ {e}")
 
     if "safetensors" in reals:
-        _log(f"→ Sauvegarde SafeTensors ({precision})…")
+        _log(tr(f"→ Sauvegarde SafeTensors ({precision})…", f"→ Saving SafeTensors ({precision})…"))
         try:
             from safetensors.torch import save_file
             # .clone() detaches from any mmap of the source (Windows os error 1224);
@@ -378,7 +410,7 @@ def convert(pth: str, out_dir: str, opts: dict, log=None) -> bool:
         seq = _sequence_arch(state)
         try:
             if seq:
-                _log(f"   arch vidéo : {seq}")
+                _log(tr(f"   arch vidéo : {seq}", f"   Video architecture: {seq}"))
                 ok = _export_sequence_onnx(seq, state, base, out_dir, opts, precision, opset, _log) and ok
                 model = None
             else:
@@ -394,10 +426,10 @@ def convert(pth: str, out_dir: str, opts: dict, log=None) -> bool:
                 # ONNX precision: fp16 supported; bf16 isn't well supported by ONNX → fp32.
                 onnx_prec = precision
                 if precision == "bf16":
-                    _log("   ⚠ ONNX ne supporte pas BF16 — export en FP32.")
+                    _log(tr("   ⚠ ONNX ne supporte pas BF16 — export en FP32.", "   ⚠ ONNX does not support BF16 — exporting in FP32."))
                     onnx_prec = "fp32"
                 if onnx_prec == "fp16" and not use_cuda:
-                    _log("   ⚠ FP16 ONNX nécessite CUDA — export en FP32 (CPU).")
+                    _log(tr("   ⚠ FP16 ONNX nécessite CUDA — export en FP32 (CPU).", "   ⚠ ONNX FP16 requires CUDA — exporting in FP32 (CPU)."))
                     onnx_prec = "fp32"
                 if onnx_prec == "fp16":
                     model = model.half()
@@ -408,7 +440,7 @@ def convert(pth: str, out_dir: str, opts: dict, log=None) -> bool:
                 fixed = _parse_size(opts.get("onnx_size"))
                 if fixed:
                     w, h = fixed
-                    _log(f"   Taille d'entrée fixe : {w}x{h} (graphe statique)")
+                    _log(tr(f"   Taille d'entrée fixe : {w}x{h} (graphe statique)", f"   Fixed input size: {w}x{h} (static graph)"))
                 else:
                     w, h = 64, 64
                 dummy = torch.randn(1, 3, h, w, device=dev)
@@ -434,20 +466,26 @@ def convert(pth: str, out_dir: str, opts: dict, log=None) -> bool:
             _log(f"  ❌ ONNX: {e}")
             _log(traceback.format_exc()[-400:])
         if "ncnn" in reals:
-            _log("⚠ NCNN : aucun fichier .param/.bin généré ici — convertir le .onnx "
-                 "ci-dessus avec onnx2ncnn (outil externe, non inclus).")
+            _log(tr(
+                "⚠ NCNN : aucun fichier .param/.bin généré ici — convertir le .onnx "
+                "ci-dessus avec onnx2ncnn (outil externe, non inclus).",
+                "⚠ NCNN: no .param/.bin file generated here. Convert the .onnx above with onnx2ncnn (external tool, not included).",
+            ))
         if "trt" in reals:
-            _log("⚠ TensorRT : aucun fichier .engine généré ici — convertir le .onnx "
-                 "ci-dessus avec trtexec --onnx=model.onnx --saveEngine=model.trt "
-                 "(SDK TensorRT requis, non inclus).")
+            _log(tr(
+                "⚠ TensorRT : aucun fichier .engine généré ici — convertir le .onnx "
+                "ci-dessus avec trtexec --onnx=model.onnx --saveEngine=model.trt "
+                "(SDK TensorRT requis, non inclus).",
+                "⚠ TensorRT: no .engine file generated here. Convert the .onnx above with trtexec --onnx=model.onnx --saveEngine=model.trt (TensorRT SDK required, not included).",
+            ))
 
     # Was logged unconditionally regardless of `ok` — a failed export (e.g. ONNX
     # exception above) still showed "✅ Conversion terminée." right under the ❌ error
     # (2026-09-17 fix).
     if ok:
-        _log("✅ Conversion terminée.")
+        _log(tr("✅ Conversion terminée.", "✅ Conversion complete."))
     else:
-        _log("❌ Conversion terminée avec des erreurs (voir ci-dessus).")
+        _log(tr("❌ Conversion terminée avec des erreurs (voir ci-dessus).", "❌ Conversion completed with errors (see above)."))
     return ok
 
 
@@ -460,10 +498,16 @@ def _convert_in_venv(pth, out_dir, opts, log) -> bool:
         from src.core import engine_paths as ep
         py = ep.resolve_engine_python(ep.redux_path())
     except Exception as e:
-        log(f"❌ PyTorch indisponible et moteur introuvable ({e}). Installez le moteur traiNNer-redux.")
+        log(tr(
+            f"❌ PyTorch indisponible et moteur introuvable ({e}). Installez le moteur traiNNer-redux.",
+            f"❌ PyTorch unavailable and engine not found ({e}). Install the traiNNer-redux engine.",
+        ))
         return False
     if not py or not os.path.isfile(py):
-        log("❌ PyTorch indisponible : installez le moteur traiNNer-redux (onglet Paramètres).")
+        log(tr(
+            "❌ PyTorch indisponible : installez le moteur traiNNer-redux (onglet Paramètres).",
+            "❌ PyTorch unavailable: install the traiNNer-redux engine from Settings.",
+        ))
         return False
     with tempfile.TemporaryDirectory(prefix="usrs_conv_") as td:
         args = os.path.join(td, "args.json")

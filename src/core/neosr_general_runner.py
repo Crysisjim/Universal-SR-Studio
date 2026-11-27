@@ -15,6 +15,11 @@ import math
 import re
 import traceback
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 if hasattr(sys.stderr, "reconfigure"):
@@ -52,7 +57,7 @@ try:
     import numpy as np
     from PIL import Image
 except ImportError as e:
-    print(f"[NeoSR] ERREUR import: {e}", flush=True)
+    print(tr(f"[NeoSR] ERREUR import: {e}", f"[NeoSR] Import error: {e}"), flush=True)
     sys.exit(1)
 
 
@@ -234,8 +239,11 @@ def build_extra(arch, sd, scale_hint=0):
                 return m, s
             except Exception:
                 continue
-    raise RuntimeError(f"{arch} : aucun scale ({tried}) ne charge ces poids avec les "
-                       "réglages NeoSR par défaut (hyper-paramètres modifiés ?)")
+    raise RuntimeError(tr(
+        f"{arch} : aucun scale ({tried}) ne charge ces poids avec les "
+        "réglages NeoSR par défaut (hyper-paramètres modifiés ?)",
+        f"{arch}: no scale ({tried}) can load these weights using the default NeoSR settings (custom hyperparameters?)",
+    ))
 
 def _load_state_dict(model_path: str) -> dict:
     if model_path.endswith(".safetensors"):
@@ -755,7 +763,7 @@ def build_model(arch: str, state_dict: dict, scale: int):
                          upsampler=upsampler, resi_connection=resi_connection)
 
     else:
-        raise ValueError(f"Arch non supportée dans ce runner: {arch}")
+        raise ValueError(tr(f"Arch non supportée dans ce runner: {arch}", f"Architecture not supported by this runner: {arch}"))
 
     state_dict = _drop_stale_buffers(model, state_dict)
     model.load_state_dict(state_dict, strict=not any(
@@ -782,24 +790,33 @@ def run(model_path: str, input_path: str, output_path: str, scale_hint: int = 0)
     arch = extra or detect_arch(state_dict)
     if extra:
         model, scale = build_extra(extra, state_dict, scale_hint)
-        print(f"[NeoSR] Arch détectée: {extra}, scale: {scale}x (chargement strict)", flush=True)
+        print(tr(
+            f"[NeoSR] Arch détectée: {extra}, scale: {scale}x (chargement strict)",
+            f"[NeoSR] Detected architecture: {extra}, scale: {scale}x (strict loading)",
+        ), flush=True)
     elif arch == "msdan":
         # scale is NOT recoverable from msdan weights (see build_model()) —
         # the UI's scale_hint is mandatory, detect_scale() would just guess 1.
         scale = scale_hint if scale_hint > 0 else 4
-        print(f"[NeoSR] msdan: scale non déductible des poids — scale_hint={scale_hint or '(absent, défaut 4)'}", flush=True)
+        print(tr(
+            f"[NeoSR] msdan: scale non déductible des poids — scale_hint={scale_hint or '(absent, défaut 4)'}",
+            f"[NeoSR] msdan: scale could not be inferred from the weights — scale_hint={scale_hint or '(missing, default 4)'}",
+        ), flush=True)
     else:
         scale = scale_hint if scale_hint > 0 else detect_scale(state_dict)
     if not extra:
-        print(f"[NeoSR] Arch détectée: {arch or 'inconnue'}, scale: {scale}x", flush=True)
+        print(tr(
+            f"[NeoSR] Arch détectée: {arch or 'inconnue'}, scale: {scale}x",
+            f"[NeoSR] Detected architecture: {arch or 'unknown'}, scale: {scale}x",
+        ), flush=True)
 
     if arch is None:
-        raise ValueError("Architecture inconnue — impossible de charger le modèle.")
+        raise ValueError(tr("Architecture inconnue — impossible de charger le modèle.", "Unknown architecture — could not load the model."))
 
     if not extra:
         model = build_model(arch, state_dict, scale)
     model = model.to(device).eval()
-    print(f"[NeoSR] Modèle chargé: {arch}", flush=True)
+    print(tr(f"[NeoSR] Modèle chargé: {arch}", f"[NeoSR] Model loaded: {arch}"), flush=True)
 
     img = Image.open(input_path).convert("RGB")
     print(f"[NeoSR] Inference {img.width}x{img.height} -> {img.width*scale}x{img.height*scale}...", flush=True)
@@ -868,7 +885,7 @@ def run(model_path: str, input_path: str, output_path: str, scale_hint: int = 0)
     out_np = np.transpose(out_np, (1, 2, 0))
     from runner_save import save_float
     save_float(out_np, output_path)
-    print(f"[NeoSR] Sauvegardé: {output_path}", flush=True)
+    print(tr(f"[NeoSR] Sauvegardé: {output_path}", f"[NeoSR] Saved: {output_path}"), flush=True)
 
     del model, img_t, out
 
@@ -883,6 +900,6 @@ if __name__ == "__main__":
     try:
         run(_model_path, _input_path, _output_path, scale_hint=_scale_hint)
     except Exception as e:
-        print(f"[NeoSR] ERREUR: {e}", flush=True)
+        print(tr(f"[NeoSR] ERREUR: {e}", f"[NeoSR] ERROR: {e}"), flush=True)
         print(traceback.format_exc(), flush=True)
         sys.exit(1)

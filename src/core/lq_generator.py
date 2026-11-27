@@ -17,6 +17,8 @@ import shutil as _shutil
 import subprocess as _subprocess
 import time as _time
 
+from src.core.translations import script_tr as tr
+
 
 def _resize_downscale(img, target_w, target_h, method, dpid_lambda=0.5):
     """Downscale `img` (PIL.Image) to (target_w, target_h). `method` is either a
@@ -216,8 +218,10 @@ def process_folder(hq, lq, opts, progress=None, preview=None, log=None, same_ext
     from PIL import Image
     import shutil
     if os.path.normcase(os.path.abspath(hq)) == os.path.normcase(os.path.abspath(lq)):
-        raise ValueError("Les dossiers HQ et LQ sont identiques : les HQ seraient écrasées. / "
-                         "HQ and LQ folders are the same: the HQ images would be overwritten.")
+        raise ValueError(tr(
+            "Les dossiers HQ et LQ sont identiques : les HQ seraient écrasées.",
+            "The HQ and LQ folders are the same: the HQ images would be overwritten.",
+        ))
     os.makedirs(lq, exist_ok=True)
     exts = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tif", ".tiff"}
     files = [x for x in os.listdir(hq) if os.path.splitext(x)[1].lower() in exts]
@@ -227,7 +231,7 @@ def process_folder(hq, lq, opts, progress=None, preview=None, log=None, same_ext
     total = len(files)
     if total == 0:
         if log:
-            log("Aucune image trouvée. / No image found.")
+            log(tr("Aucune image trouvée.", "No image found."))
         return 0, 0
     scale = max(1, int(opts["scale"]))
     passes = max(1, int(opts.get("passes", 1)))
@@ -288,9 +292,11 @@ def process_folder(hq, lq, opts, progress=None, preview=None, log=None, same_ext
         if progress:
             progress((i + 1) / total, i + 1, total)
     if pair_dir and log:
-        log(f"ℹ HQ appariées (recadrées au multiple de l'échelle / patchs) : {pair_dir} — "
-            f"à utiliser comme dossier GT. / Matched HQ (cropped to a multiple of the scale / "
-            f"patches): {pair_dir} — use it as the GT folder.")
+        log(tr(
+            f"ℹ HQ appariées (recadrées au multiple de l'échelle / patchs) : {pair_dir} — "
+            "à utiliser comme dossier GT.",
+            f"ℹ Matched HQ (cropped to a multiple of the scale / patches): {pair_dir} — use it as the GT folder.",
+        ))
     return done, total
 
 
@@ -488,9 +494,12 @@ def extract_frame_at(video_path: str, out_path: str, frame_number: int,
     exe = resolve_ffmpeg(ffmpeg_path)
     if not exe:
         raise RuntimeError(
-            "ffmpeg introuvable. Installez ffmpeg (https://ffmpeg.org/) et ajoutez-le au PATH, "
-            "installez le paquet Python 'imageio-ffmpeg', ou placez un binaire portable dans "
-            "'bin/ffmpeg.exe' (ou 'runtimes/ffmpeg/ffmpeg.exe') à la racine du projet."
+            tr(
+                "ffmpeg introuvable. Installez ffmpeg (https://ffmpeg.org/) et ajoutez-le au PATH, "
+                "installez le paquet Python 'imageio-ffmpeg', ou placez un binaire portable dans "
+                "'bin/ffmpeg.exe' (ou 'runtimes/ffmpeg/ffmpeg.exe') à la racine du projet.",
+                "ffmpeg not found. Install ffmpeg (https://ffmpeg.org/) and add it to PATH, install the 'imageio-ffmpeg' Python package, or place a portable executable in 'bin/ffmpeg.exe' or 'runtimes/ffmpeg/ffmpeg.exe' at the project root.",
+            )
         )
     n = max(1, int(frame_number))
     fmt_key = (img_format or "png8").lower()
@@ -533,12 +542,15 @@ def extract_frame_at(video_path: str, out_path: str, frame_number: int,
             if _time.monotonic() - start > 120:
                 proc.terminate()
                 proc.wait()
-                raise RuntimeError("ffmpeg a dépassé le délai de 120s.")
+                raise RuntimeError(tr("ffmpeg a dépassé le délai de 120s.", "ffmpeg timed out after 120 seconds."))
     proc.wait()
     if cancelled:
-        raise InterruptedError("Extraction annulée par l'utilisateur.")
+        raise InterruptedError(tr("Extraction annulée par l'utilisateur.", "Extraction cancelled by the user."))
     if proc.returncode != 0 or not os.path.isfile(out_path):
-        raise RuntimeError(f"ffmpeg a échoué (code {proc.returncode}).\n" + "\n".join(tail[-8:]))
+        raise RuntimeError(tr(
+            f"ffmpeg a échoué (code {proc.returncode}).\n",
+            f"ffmpeg failed (exit code {proc.returncode}).\n",
+        ) + "\n".join(tail[-8:]))
     return out_path
 
 
@@ -622,9 +634,12 @@ def extract_frames(video_path, out_dir, prefix, fps=0, ffmpeg_path=None, digits=
     exe = resolve_ffmpeg(ffmpeg_path)
     if not exe:
         raise RuntimeError(
-            "ffmpeg introuvable. Installez ffmpeg (https://ffmpeg.org/) et ajoutez-le au PATH, "
-            "installez le paquet Python 'imageio-ffmpeg', ou placez un binaire portable dans "
-            "'bin/ffmpeg.exe' (ou 'runtimes/ffmpeg/ffmpeg.exe') à la racine du projet."
+            tr(
+                "ffmpeg introuvable. Installez ffmpeg (https://ffmpeg.org/) et ajoutez-le au PATH, "
+                "installez le paquet Python 'imageio-ffmpeg', ou placez un binaire portable dans "
+                "'bin/ffmpeg.exe' (ou 'runtimes/ffmpeg/ffmpeg.exe') à la racine du projet.",
+                "ffmpeg not found. Install ffmpeg (https://ffmpeg.org/) and add it to PATH, install the 'imageio-ffmpeg' Python package, or place a portable executable in 'bin/ffmpeg.exe' or 'runtimes/ffmpeg/ffmpeg.exe' at the project root.",
+            )
         )
     prefix = sanitize_scene_prefix(prefix)
     fmt_key = (img_format or "png8").lower()
@@ -693,15 +708,15 @@ def extract_frames(video_path, out_dir, prefix, fps=0, ffmpeg_path=None, digits=
     proc.wait()
     if cancelled:
         if log:
-            log("⏹ Extraction annulée par l'utilisateur.")
+            log(tr("⏹ Extraction annulée par l'utilisateur.", "⏹ Extraction cancelled by the user."))
     elif proc.returncode != 0:
         detail = "\n".join(tail[-8:])
-        raise RuntimeError(f"ffmpeg a échoué (code {proc.returncode}).\n{detail}")
+        raise RuntimeError(tr(f"ffmpeg a échoué (code {proc.returncode}).\n{detail}", f"ffmpeg failed (exit code {proc.returncode}).\n{detail}"))
 
     files = sorted(f for f in os.listdir(out_dir)
                    if f.startswith(prefix + "_") and f.lower().endswith(ext))
     if log and not files:
-        log("⚠ ffmpeg n'a produit aucune frame.")
+        log(tr("⚠ ffmpeg n'a produit aucune frame.", "⚠ ffmpeg produced no frames."))
     return [os.path.join(out_dir, f) for f in files]
 
 
@@ -741,9 +756,9 @@ def process_video(video_path, hq_dir, lq_dir, opts, prefix=None, fps=0,
     Returns a summary dict (frame/processed counts + resolved output folders).
     """
     if not video_path or not os.path.isfile(video_path):
-        raise FileNotFoundError(f"Fichier vidéo introuvable : {video_path}")
+        raise FileNotFoundError(tr(f"Fichier vidéo introuvable : {video_path}", f"Video file not found: {video_path}"))
     if not hq_dir or not lq_dir:
-        raise ValueError("Dossiers de sortie HQ et LQ requis.")
+        raise ValueError(tr("Dossiers de sortie HQ et LQ requis.", "HQ and LQ output folders are required."))
 
     scene_prefix = sanitize_scene_prefix(prefix or os.path.basename(video_path))
     try:
@@ -762,14 +777,20 @@ def process_video(video_path, hq_dir, lq_dir, opts, prefix=None, fps=0,
         for b in _keys[i + 1:]:
             pa, pb = _abs[a], _abs[b]
             if pa == pb or pa.startswith(pb + os.sep) or pb.startswith(pa + os.sep):
-                raise ValueError(f"Dossiers {a} et {b} identiques ou imbriqués : {_dirs[a]} / {_dirs[b]}")
+                raise ValueError(tr(
+                    f"Dossiers {a} et {b} identiques ou imbriqués : {_dirs[a]} / {_dirs[b]}",
+                    f"Folders {a} and {b} are identical or nested: {_dirs[a]} / {_dirs[b]}",
+                ))
     # B27: frames of an earlier extraction with the same prefix would be mixed in
     _ext = EXTRACT_FORMATS.get((img_format or "png8").lower(), EXTRACT_FORMATS["png8"])[0]
     if os.path.isdir(hq_dir):
         _old = [f for f in os.listdir(hq_dir) if f.startswith(scene_prefix + "_") and f.lower().endswith(_ext)]
         if _old:
-            raise ValueError(f"Le dossier HQ contient déjà {len(_old)} frame(s) « {scene_prefix}_* » "
-                             f"d'une extraction précédente. Choisissez un dossier vide ou un autre préfixe.")
+            raise ValueError(tr(
+                f"Le dossier HQ contient déjà {len(_old)} frame(s) « {scene_prefix}_* » "
+                f"d'une extraction précédente. Choisissez un dossier vide ou un autre préfixe.",
+                f"The HQ folder already contains {len(_old)} frame(s) matching “{scene_prefix}_*” from an earlier extraction. Choose an empty folder or a different prefix.",
+            ))
     os.makedirs(hq_dir, exist_ok=True)
     os.makedirs(lq_dir, exist_ok=True)
 
@@ -784,7 +805,7 @@ def process_video(video_path, hq_dir, lq_dir, opts, prefix=None, fps=0,
         os.makedirs(val_lq_dir, exist_ok=True)
 
     if log:
-        log(f"🎬 Extraction des frames → {hq_dir} (préfixe « {scene_prefix} »)")
+        log(tr(f"🎬 Extraction des frames → {hq_dir} (préfixe « {scene_prefix} »)", f"🎬 Extracting frames → {hq_dir} (prefix “{scene_prefix}”)"))
 
     def _extract_progress(n):
         if progress:
@@ -796,9 +817,12 @@ def process_video(video_path, hq_dir, lq_dir, opts, prefix=None, fps=0,
                                   img_format=img_format, jpg_quality=jpg_quality)
     n_extracted = len(frame_paths)
     if log:
-        log(f"✔ {n_extracted} frames extraites.")
+        log(tr(f"✔ {n_extracted} frames extraites.", f"✔ Extracted {n_extracted} frames."))
     if n_extracted == 0:
-        raise RuntimeError("Aucune frame extraite (vidéo vide, illisible, ou échec ffmpeg).")
+        raise RuntimeError(tr(
+            "Aucune frame extraite (vidéo vide, illisible, ou échec ffmpeg).",
+            "No frames extracted (empty or unreadable video, or ffmpeg failed).",
+        ))
 
     n_val_moved = 0
     if val_count > 0:
@@ -808,9 +832,15 @@ def process_video(video_path, hq_dir, lq_dir, opts, prefix=None, fps=0,
         if n_extracted - val_count < _min_train:
             val_count = max(0, n_extracted - _min_train)
             if log:
-                log(f"⚠ Validation réduite à {val_count} frame(s) : le Train garde au moins {_min_train} frames (un clip).")
+                log(tr(
+                    f"⚠ Validation réduite à {val_count} frame(s) : le Train garde au moins {_min_train} frames (un clip).",
+                    f"⚠ Validation reduced to {val_count} frame(s): the training set keeps at least {_min_train} frames (one clip).",
+                ))
         if 0 < val_count < _min_train and log:
-            log(f"⚠ {val_count} frame(s) de validation : moins qu'un clip de {_min_train} — la validation vidéo peut être vide.")
+            log(tr(
+                f"⚠ {val_count} frame(s) de validation : moins qu'un clip de {_min_train} — la validation vidéo peut être vide.",
+                f"⚠ {val_count} validation frame(s): fewer than the {_min_train} needed for a clip. Video validation may be empty.",
+            ))
         _pos = (val_position or "end").lower()
         if val_count <= 0:
             val_files = []
@@ -822,17 +852,23 @@ def process_video(video_path, hq_dir, lq_dir, opts, prefix=None, fps=0,
             _start = _random.randint(0, _max_start)
             val_files = frame_paths[_start:_start + val_count]
             if log:
-                log(f"🎲 Position validation aléatoire : frames {_start} à {_start + val_count} / {n_extracted}.")
+                log(tr(
+                    f"🎲 Position validation aléatoire : frames {_start} à {_start + val_count} / {n_extracted}.",
+                    f"🎲 Random validation position: frames {_start} to {_start + val_count} / {n_extracted}.",
+                ))
         else:  # "end" (default)
             val_files = frame_paths[-val_count:]
         for src_p in val_files:
             _shutil.move(src_p, os.path.join(val_hq_dir, os.path.basename(src_p)))
         n_val_moved = len(val_files)
         if log and n_val_moved:
-            log(f"↪ {n_val_moved} frames déplacées vers le set de validation ({val_hq_dir}).")
+            log(tr(
+                f"↪ {n_val_moved} frames déplacées vers le set de validation ({val_hq_dir}).",
+                f"↪ Moved {n_val_moved} frames to the validation set ({val_hq_dir}).",
+            ))
 
     if log:
-        log("🧪 Dégradation HQ→LQ (Train)…")
+        log(tr("🧪 Dégradation HQ→LQ (Train)…", "🧪 Degrading HQ → LQ (training)…"))
 
     def _train_progress(frac, done, total):
         if progress:
@@ -847,7 +883,7 @@ def process_video(video_path, hq_dir, lq_dir, opts, prefix=None, fps=0,
     n_val_done, total_val = 0, 0
     if val_count > 0:
         if log:
-            log("🧪 Dégradation HQ→LQ (Validation)…")
+            log(tr("🧪 Dégradation HQ→LQ (Validation)…", "🧪 Degrading HQ → LQ (validation)…"))
 
         def _val_progress(frac, done, total):
             if progress:

@@ -25,6 +25,8 @@ import math
 import os
 import sys
 
+from src.core.translations import script_tr as tr
+
 WEIGHTS_URL = "https://huggingface.co/labx/2x_aniCC/resolve/main/2x_bndl_anicc.safetensors"
 WEIGHTS_NAME = "2x_bndl_anicc.safetensors"
 
@@ -51,7 +53,10 @@ def ensure_weights(path: str | None = None, log=_safe_print) -> str:
         return path
     os.makedirs(os.path.dirname(path), exist_ok=True)
     import urllib.request
-    log(f"Guided Color Fix : téléchargement du modèle aniCC (Bendel, ~14 Mo) -> {path}")
+    log(tr(
+        f"Guided Color Fix : téléchargement du modèle aniCC (Bendel, ~14 Mo) -> {path}",
+        f"Guided Color Fix: downloading the aniCC model (Bendel, ~14 MB) -> {path}",
+    ))
     tmp = path + ".part"
     with urllib.request.urlopen(WEIGHTS_URL, timeout=60) as r, open(tmp, "wb") as f:
         while True:
@@ -276,7 +281,7 @@ def _count_blocks(state_dict, prefix: str) -> int:
 
 def build_model(state_dict) -> PACCV4:
     if not ("router.slots" in state_dict and "global_align.mlp.2.weight" in state_dict):
-        raise ValueError("Ce fichier n'est pas un modèle PACC V4 (aniCC).")
+        raise ValueError(tr("Ce fichier n'est pas un modèle PACC V4 (aniCC).", "This file is not a PACC V4 (aniCC) model."))
     n_params = int(state_dict["global_align.mlp.2.weight"].shape[0])
     model = PACCV4(feat=int(state_dict["enc0.0.conv.weight"].shape[0]),
                    n_blocks=_count_blocks(state_dict, "enc0.1.body."),

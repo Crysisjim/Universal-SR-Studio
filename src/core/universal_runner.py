@@ -16,6 +16,11 @@ import re
 import math
 import traceback
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 # Force UTF-8 so Unicode chars don't crash on cp1252 consoles
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -38,7 +43,7 @@ try:
     import numpy as np
     from PIL import Image
 except ImportError as e:
-    print(f"[Runner] ERREUR import: {e}", flush=True)
+    print(tr(f"[Runner] ERREUR import: {e}", f"[Runner] Import error: {e}"), flush=True)
     sys.exit(1)
 
 
@@ -59,6 +64,7 @@ def run(model_path: str, input_path: str, output_path: str,
         tile_size: int = 0, tile_pad: int = 32, use_amp: bool = False,
         scale_hint: int = 0) -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    manual = tr("manuel", "manual")
     print(f"[Runner] Device : {device} | tile={tile_size}px | amp={use_amp} | scale_hint={scale_hint}", flush=True)
 
     model = None
@@ -76,12 +82,18 @@ def run(model_path: str, input_path: str, output_path: str,
             _peek = set(_load_state_dict(model_path).keys())
         if "groups.0.blocks.2.attn.dictionary" in _peek and "groups.0.blocks.0.attn.rel_pos_bias" in _peek:
             skip_spandrel = True
-            print("[Runner] FDAT-RD détecté — spandrel ignoré (le prendrait pour un FDAT).", flush=True)
+            print(tr(
+                "[Runner] FDAT-RD détecté — spandrel ignoré (le prendrait pour un FDAT).",
+                "[Runner] FDAT-RD detected — skipping spandrel (it would identify it as FDAT).",
+            ), flush=True)
         if ("body.0.body.0.body.3.conv_du.0.weight" in _peek
                 and "tail.1.weight" in _peek
                 and not any(k.startswith("tail.0.") for k in _peek)):
             skip_spandrel = True
-            print("[Runner] RCAN 1x détecté — spandrel ignoré (construction manuelle).", flush=True)
+            print(tr(
+                "[Runner] RCAN 1x détecté — spandrel ignoré (construction manuelle).",
+                "[Runner] RCAN 1x detected — skipping spandrel (building the model manually).",
+            ), flush=True)
     except Exception:
         pass
 
@@ -97,7 +109,10 @@ def run(model_path: str, input_path: str, output_path: str,
                 spandrel_extra_arches.install()
             except Exception:
                 pass
-            print(f"[Runner] Chargement via spandrel : {os.path.basename(model_path)}", flush=True)
+            print(tr(
+                f"[Runner] Chargement via spandrel : {os.path.basename(model_path)}",
+                f"[Runner] Loading with spandrel: {os.path.basename(model_path)}",
+            ), flush=True)
             loader = spandrel.ModelLoader(device=device)
             descriptor = loader.load_from_file(model_path)
             model = descriptor.model
@@ -105,9 +120,15 @@ def run(model_path: str, input_path: str, output_path: str,
             print(f"[Runner] spandrel OK : {descriptor.architecture.name}, scale={scale}x", flush=True)
         except Exception as e:
             if type(e).__name__ == "UnsupportedModelError":
-                print("[Runner] Architecture non reconnue par spandrel, tentative manuelle...", flush=True)
+                print(tr(
+                    "[Runner] Architecture non reconnue par spandrel, tentative manuelle...",
+                    "[Runner] Architecture not recognized by spandrel, trying a manual build...",
+                ), flush=True)
             else:
-                print(f"[Runner] spandrel echec ({type(e).__name__}: {e}), tentative manuelle...", flush=True)
+                print(tr(
+                    f"[Runner] spandrel echec ({type(e).__name__}: {e}), tentative manuelle...",
+                    f"[Runner] spandrel failed ({type(e).__name__}: {e}), trying a manual build...",
+                ), flush=True)
 
     # ── 1b. HEART / NERVE (traiNNer-redux master) — hyperparams read from the weights ──
     if model is None:
@@ -117,14 +138,20 @@ def run(model_path: str, input_path: str, output_path: str,
             _sd = _load_state_dict(model_path)
             _ai = arch_infer.detect(_sd)
             if _ai == "motsr":
-                print("[Runner] MoTSR est un modèle VIDÉO (5 frames + récurrence) : utilisez "
-                      "l'entrée Vidéo ou un dossier de frames dans Quick Upscale.", flush=True)
+                print(tr(
+                    "[Runner] MoTSR est un modèle VIDÉO (5 frames + récurrence) : utilisez "
+                    "l'entrée Vidéo ou un dossier de frames dans Quick Upscale.",
+                    "[Runner] MoTSR is a video model (5 frames + recurrence). Use video input or a folder of frames in Quick Upscale.",
+                ), flush=True)
             elif _ai:
                 model, scale, _kw = arch_infer.build(_ai, _sd)
                 print(f"[Runner] {_ai.upper()} (traiNNer-redux) : "
                       + ", ".join(f"{k}={v}" for k, v in _kw.items()), flush=True)
         except Exception as e:
-            print(f"[Runner] HEART/NERVE : chargement échoué ({type(e).__name__}: {str(e)[:300]})",
+            print(tr(
+                f"[Runner] HEART/NERVE : chargement échoué ({type(e).__name__}: {str(e)[:300]})",
+                f"[Runner] HEART/NERVE: loading failed ({type(e).__name__}: {str(e)[:300]})",
+            ),
                   flush=True)
             model = None
 
@@ -242,7 +269,7 @@ def run(model_path: str, input_path: str, output_path: str,
                 # covers spanplus_s / _st / _sts, which the defaults (blocks=[4]) failed to load
                 import arch_infer
                 model, scale, _kw = arch_infer.build("spanplus", state_dict)
-                print(f"[Runner] SpanPlus manuel : fc={_kw['feature_channels']}, blocks={_kw['blocks']}, "
+                print(f"[Runner] SpanPlus {manual} : fc={_kw['feature_channels']}, blocks={_kw['blocks']}, "
                       f"scale={scale}x, up={_kw['upsampler']}", flush=True)
 
             elif detected == "smosr":
@@ -280,7 +307,7 @@ def run(model_path: str, input_path: str, output_path: str,
                 model.load_state_dict(state_dict, strict=False)
                 # Real upscale = _cscale (model.scale attribute is doubled/misleading for SMoSR)
                 scale = scale_hint if scale_hint > 0 else _cscale
-                print(f"[Runner] SMoSR manuel : dim={dim}, n_mb={n_mb}, scale={scale}x, "
+                print(f"[Runner] SMoSR {manual} : dim={dim}, n_mb={n_mb}, scale={scale}x, "
                       f"rep={_rep}, up={_up}", flush=True)
 
             elif detected == "gfisrv2":
@@ -299,7 +326,7 @@ def run(model_path: str, input_path: str, output_path: str,
                 scale = scale_hint if scale_hint > 0 else (_msc if _msc > 0 else 4)
                 model = GFISRV2(scale=max(1, scale), dim=dim, n_blocks=n_blocks)
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] GFISRv2 manuel : dim={dim}, n_blocks={n_blocks}, scale={scale}x", flush=True)
+                print(f"[Runner] GFISRv2 {manual} : dim={dim}, n_blocks={n_blocks}, scale={scale}x", flush=True)
 
             elif detected == "figsr":
                 from traiNNer.archs.figsr_arch import FIGSR, SampleMods
@@ -323,7 +350,7 @@ def run(model_path: str, input_path: str, output_path: str,
                 model = FIGSR(scale=max(1, scale), dim=dim, n_blocks=n_blocks,
                               upsampler=upsampler, mid_dim=mid_dim)
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] FIGSR manuel : dim={dim}, n_blocks={n_blocks}, scale={scale}x, up={upsampler}", flush=True)
+                print(f"[Runner] FIGSR {manual} : dim={dim}, n_blocks={n_blocks}, scale={scale}x, up={upsampler}", flush=True)
 
             elif detected in ("spanc", "spanpp"):
                 from traiNNer.archs.spanpp_arch import SpanC
@@ -357,7 +384,7 @@ def run(model_path: str, input_path: str, output_path: str,
                               ig_kernel_size=ig_k, implicit_dim=implicit_dim, latent_layers=latent_layers)
                 model.load_state_dict(state_dict, strict=False)
                 scale = eval_base  # update scale for inference dimensions
-                print(f"[Runner] {'SpanPP' if detected == 'spanpp' else 'SpanC'} manuel : fc={fc}, scales={scale_list}, eval={eval_base}x", flush=True)
+                print(f"[Runner] {'SpanPP' if detected == 'spanpp' else 'SpanC'} {manual} : fc={fc}, scales={scale_list}, eval={eval_base}x", flush=True)
 
             elif detected == "spanf":
                 from traiNNer.archs.spanf_arch import spanf
@@ -373,7 +400,7 @@ def run(model_path: str, input_path: str, output_path: str,
                 scale = scale_hint if scale_hint > 0 else (_msc if _msc > 0 else 1)
                 model = spanf(num_in_ch=3, num_out_ch=3, feature_channels=fc, scale=max(1, scale))
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] SpanF manuel : fc={fc}, scale={scale}x", flush=True)
+                print(f"[Runner] SpanF {manual} : fc={fc}, scale={scale}x", flush=True)
 
             elif detected == "paragonsr":
                 # ParagonSR v1 (Phhofm) — conv-first, Magic Kernel Sharp upsampler.
@@ -405,13 +432,16 @@ def run(model_path: str, input_path: str, output_path: str,
                 # ParagonSR model ran at 1x.
                 scale = scale_hint if scale_hint > 0 else 4
                 if scale_hint <= 0:
-                    print("[Runner] ParagonSR : scale absent des poids — 4x par défaut, choisissez "
-                          "le scale du modèle dans Quick Upscale.", flush=True)
+                    print(tr(
+                        "[Runner] ParagonSR : scale absent des poids — 4x par défaut, choisissez "
+                        "le scale du modèle dans Quick Upscale.",
+                        "[Runner] ParagonSR: scale missing from the weights — defaulting to 4x. Select the model scale in Quick Upscale.",
+                    ), flush=True)
                 model = ParagonSR(scale=max(1, scale), num_feat=num_feat,
                                   num_groups=num_groups, num_blocks=num_blocks,
                                   ffn_expansion=_ffn_expansion)
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] ParagonSR manuel : feat={num_feat}, groups={num_groups}, "
+                print(f"[Runner] ParagonSR {manual} : feat={num_feat}, groups={num_groups}, "
                       f"blocks={num_blocks}, ffn_exp={_ffn_expansion}, scale={scale}x", flush=True)
 
             elif detected == "paragonsr2":
@@ -457,7 +487,7 @@ def run(model_path: str, input_path: str, output_path: str,
                                     num_groups=num_groups, num_blocks=num_blocks,
                                     variant=_variant)
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] ParagonSR2 manuel : feat={num_feat}, variant={_variant}, "
+                print(f"[Runner] ParagonSR2 {manual} : feat={num_feat}, variant={_variant}, "
                       f"groups={num_groups}, blocks={num_blocks}, scale={scale}x", flush=True)
 
             elif detected == "rcan":
@@ -479,7 +509,7 @@ def run(model_path: str, input_path: str, output_path: str,
                              act_mode="relu", unshuffle_mod=unshuffle_mod)
                 model.load_state_dict(state_dict, strict=True)
                 scale = rcan_scale
-                print(f"[Runner] RCAN manuel : n_feats={n_feats}, nrg={n_resgroups}, "
+                print(f"[Runner] RCAN {manual} : n_feats={n_feats}, nrg={n_resgroups}, "
                       f"nrb={n_resblocks}, red={reduction}, scale={scale}x", flush=True)
 
             elif detected == "mambair":
@@ -528,7 +558,7 @@ def run(model_path: str, input_path: str, output_path: str,
                                 mlp_ratio=mlp_ratio, upscale=max(1, scale),
                                 upsampler=upsampler, resi_connection=resi_connection)
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] MambaIR manuel : embed_dim={embed_dim}, depths={depths}, "
+                print(f"[Runner] MambaIR {manual} : embed_dim={embed_dim}, depths={depths}, "
                       f"d_state={d_state}, mlp_ratio={mlp_ratio}, up={upsampler}, "
                       f"resi={resi_connection}, scale={scale}x", flush=True)
 
@@ -585,7 +615,7 @@ def run(model_path: str, input_path: str, output_path: str,
                                   convffn_kernel_size=convffn_kernel_size, upscale=max(1, scale),
                                   upsampler=upsampler, resi_connection=resi_connection)
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] MambaIRv2 manuel : embed_dim={embed_dim}, depths={depths}, "
+                print(f"[Runner] MambaIRv2 {manual} : embed_dim={embed_dim}, depths={depths}, "
                       f"d_state={d_state}, heads={num_heads}, win={window_size}, "
                       f"tokens={num_tokens}, rank={inner_rank}, up={upsampler}, "
                       f"scale={scale}x", flush=True)
@@ -610,7 +640,7 @@ def run(model_path: str, input_path: str, output_path: str,
                 model = ArtCNN(in_ch=in_ch, scale=max(1, scale), filters=filters,
                                 n_block=n_block, kernel_size=kernel_size)
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] ArtCNN manuel : filters={filters}, n_block={n_block}, "
+                print(f"[Runner] ArtCNN {manual} : filters={filters}, n_block={n_block}, "
                       f"k={kernel_size}, scale={scale}x", flush=True)
 
             elif detected == "lkfmixer":
@@ -638,7 +668,7 @@ def run(model_path: str, input_path: str, output_path: str,
                                   upscale=max(1, scale), num_block=num_block, large_kernel=large_kernel,
                                   split_factor=split_factor)
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] LKFMixer manuel : channels={channels}, num_block={num_block}, "
+                print(f"[Runner] LKFMixer {manual} : channels={channels}, num_block={num_block}, "
                       f"large_kernel={large_kernel}, split_factor={split_factor}, scale={scale}x", flush=True)
 
             elif detected == "rtmosr":
@@ -666,7 +696,7 @@ def run(model_path: str, input_path: str, output_path: str,
                 model = RTMoSR(scale=max(1, scale), dim=dim, ffn_expansion=ffn_expansion,
                                 n_blocks=n_blocks, unshuffle_mod=unshuffle_mod, dccm=dccm, se=se)
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] RTMoSR manuel : dim={dim}, n_blocks={n_blocks}, "
+                print(f"[Runner] RTMoSR {manual} : dim={dim}, n_blocks={n_blocks}, "
                       f"ffn_exp={ffn_expansion}, dccm={dccm}, se={se}, scale={scale}x", flush=True)
 
             elif detected == "mosrv2":
@@ -708,7 +738,7 @@ def run(model_path: str, input_path: str, output_path: str,
                                 upsampler=upsampler, expansion_ratio=expansion_ratio, mid_dim=mid_dim,
                                 unshuffle_mod=(unshuffle > 0), rms_norm=rms_norm)
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] MoSRv2 manuel : dim={dim}, n_block={n_block}, "
+                print(f"[Runner] MoSRv2 {manual} : dim={dim}, n_block={n_block}, "
                       f"exp_ratio={expansion_ratio}, up={upsampler}, scale={scale}x", flush=True)
 
             elif detected == "sebica":
@@ -720,7 +750,7 @@ def run(model_path: str, input_path: str, output_path: str,
                 scale = scale_hint if scale_hint > 0 else max(1, det_scale)
                 model = Sebica(scale=max(1, scale), N=n_val)
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] Sebica manuel : N={n_val}, scale={scale}x", flush=True)
+                print(f"[Runner] Sebica {manual} : N={n_val}, scale={scale}x", flush=True)
 
             elif detected == "lmlt":
                 from traiNNer.archs.lmlt_arch import LMLT
@@ -736,7 +766,7 @@ def run(model_path: str, input_path: str, output_path: str,
                 scale = scale_hint if scale_hint > 0 else max(1, det_scale)
                 model = LMLT(dim=dim, n_blocks=n_blocks, ffn_scale=ffn_scale, scale=max(1, scale))
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] LMLT manuel : dim={dim}, n_blocks={n_blocks}, "
+                print(f"[Runner] LMLT {manual} : dim={dim}, n_blocks={n_blocks}, "
                       f"ffn_scale={ffn_scale}, scale={scale}x", flush=True)
 
             elif detected == "man":
@@ -755,7 +785,7 @@ def run(model_path: str, input_path: str, output_path: str,
                 model = MAN(n_resblocks=n_resblocks, n_resgroups=n_resgroups, n_feats=n_feats,
                             scale=max(1, scale))
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] MAN manuel : n_feats={n_feats}, n_resgroups={n_resgroups}, "
+                print(f"[Runner] MAN {manual} : n_feats={n_feats}, n_resgroups={n_resgroups}, "
                       f"n_resblocks={n_resblocks}, scale={scale}x", flush=True)
 
             elif detected == "eimn":
@@ -780,7 +810,7 @@ def run(model_path: str, input_path: str, output_path: str,
                 model = EIMN(embed_dims=embed_dims, scale=max(1, scale), depths=depths,
                              mlp_ratios=mlp_ratios, num_stages=num_stages)
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] EIMN manuel : embed_dims={embed_dims}, num_stages={num_stages}, "
+                print(f"[Runner] EIMN {manual} : embed_dims={embed_dims}, num_stages={num_stages}, "
                       f"depths={depths}, mlp_ratios={mlp_ratios}, scale={scale}x", flush=True)
 
             elif detected == "elan":
@@ -799,7 +829,7 @@ def run(model_path: str, input_path: str, output_path: str,
                 scale = scale_hint if scale_hint > 0 else max(1, det_scale)
                 model = ELAN(scale=max(1, scale), m_elan=m_elan, c_elan=c_elan, n_share=n_share)
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] ELAN manuel : c_elan={c_elan}, m_elan={m_elan}, scale={scale}x", flush=True)
+                print(f"[Runner] ELAN {manual} : c_elan={c_elan}, m_elan={m_elan}, scale={scale}x", flush=True)
 
             elif detected == "gaterv3":
                 from traiNNer.archs.gaterv3_arch import GateRV3
@@ -841,7 +871,7 @@ def run(model_path: str, input_path: str, output_path: str,
                                  upsample_mid_dim=upsample_mid_dim, attention=attention,
                                  sisr_blocks=sisr_blocks)
                 model.load_state_dict(state_dict, strict=True)
-                print(f"[Runner] GateRV3 manuel : dim={dim}, enc={enc_blocks}, dec={dec_blocks}, "
+                print(f"[Runner] GateRV3 {manual} : dim={dim}, enc={enc_blocks}, dec={dec_blocks}, "
                       f"latent={num_latent}, sisr={sisr_blocks}, attn={attention}, up={upsample}, "
                       f"scale={scale}x", flush=True)
 
@@ -893,7 +923,7 @@ def run(model_path: str, input_path: str, output_path: str,
                 # strict=False pour tolérer un éventuel mismatch de spatial_linear si le modèle a
                 # été entraîné avec un base_win_size/hier_win_ratios non standard.
                 model.load_state_dict(state_dict, strict=False)
-                print(f"[Runner] {detected.upper()} manuel : embed_dim={embed_dim}, depths={depths}, "
+                print(f"[Runner] {detected.upper()} {manual} : embed_dim={embed_dim}, depths={depths}, "
                       f"heads={num_heads_v}, mlp_ratio={mlp_ratio}, up={upsampler}, "
                       f"resi={resi_connection}, scale={scale}x", flush=True)
 
@@ -931,9 +961,9 @@ def run(model_path: str, input_path: str, output_path: str,
                                       middle_blk_num=middle_blk_num, enc_blk_nums=enc_blk_nums,
                                       dec_blk_nums=dec_blk_nums, GCE_CONVS_nums=GCE_CONVS_nums)
                 model.load_state_dict(state_dict, strict=True)
-                print(f"[Runner] CascadedGaze manuel : width={width}, enc={enc_blk_nums}, "
+                print(f"[Runner] CascadedGaze {manual} : width={width}, enc={enc_blk_nums}, "
                       f"dec={dec_blk_nums}, middle={middle_blk_num}, gce={GCE_CONVS_nums}, "
-                      f"scale=1x (fixe)", flush=True)
+                      f"scale=1x ({tr('fixe', 'fixed')})", flush=True)
 
             elif detected == "escrealm":
                 from traiNNer.archs.escreal_arch import ESCRealM
@@ -986,7 +1016,7 @@ def run(model_path: str, input_path: str, output_path: str,
                                   attn_type="SDPA" if device.type == "cuda" else "Naive",
                                   mid_dim=mid_dim, upsampler=upsampler, unshuffle_mod=unshuffle_mod)
                 model.load_state_dict(state_dict, strict=True)
-                print(f"[Runner] ESCRealM manuel : dim={dim}, pdim={pdim}, n_blocks={n_blocks}, "
+                print(f"[Runner] ESCRealM {manual} : dim={dim}, pdim={pdim}, n_blocks={n_blocks}, "
                       f"conv_blocks={conv_blocks}, heads={num_heads}, win={window_size}, "
                       f"up={upsampler}, unshuffle={unshuffle_mod}, scale={scale}x", flush=True)
 
@@ -1028,7 +1058,7 @@ def run(model_path: str, input_path: str, output_path: str,
                             dim=dim, n_blocks=n_blocks, n_layers=n_layers, n_GTLs=n_GTLs,
                             num_heads=num_heads, mlp_ratio=mlp_ratio)
                 model.load_state_dict(state_dict, strict=True)
-                print(f"[Runner] EMT manuel : dim={dim}, n_blocks={n_blocks}, n_layers={n_layers}, "
+                print(f"[Runner] EMT {manual} : dim={dim}, n_blocks={n_blocks}, n_layers={n_layers}, "
                       f"n_GTLs={n_GTLs}, mlp_ratio={mlp_ratio}, up={upsampler}, scale={scale}x",
                       flush=True)
 
@@ -1083,7 +1113,7 @@ def run(model_path: str, input_path: str, output_path: str,
                                  channel_norm=channel_norm, pipeline_type=pipeline_type,
                                  upsampler=upsampler)
                 model.load_state_dict(state_dict, strict=True)
-                print(f"[Runner] FlexNet manuel : dim={dim}, pipeline={pipeline_type}, "
+                print(f"[Runner] FlexNet {manual} : dim={dim}, pipeline={pipeline_type}, "
                       f"num_blocks={num_blocks}, window={window_size}, hidden_rate={hidden_rate}, "
                       f"channel_norm={channel_norm}, up={upsampler}, scale={scale}x", flush=True)
 
@@ -1152,7 +1182,7 @@ def run(model_path: str, input_path: str, output_path: str,
                                   ape=ape, patch_norm=patch_norm, upsampler=upsampler,
                                   resi_connection=resi_connection)
                 model.load_state_dict(state_dict, strict=True)
-                print(f"[Runner] SRFormer manuel : embed_dim={embed_dim}, depths={depths}, "
+                print(f"[Runner] SRFormer {manual} : embed_dim={embed_dim}, depths={depths}, "
                       f"heads={num_heads}, window={window_size}, mlp_ratio={mlp_ratio}, "
                       f"up={upsampler}, resi={resi_connection}, scale={scale}x", flush=True)
 
@@ -1222,7 +1252,7 @@ def run(model_path: str, input_path: str, output_path: str,
                                     window_size=window_size, img_size=img_size, mlp_ratio=mlp_ratio,
                                     upsampler=upsampler, resi_connection=resi_connection)
                 model.load_state_dict(state_dict, strict=True)
-                print(f"[Runner] SRFormerv2 manuel : embed_dim={embed_dim}, depths={depths}, "
+                print(f"[Runner] SRFormerv2 {manual} : embed_dim={embed_dim}, depths={depths}, "
                       f"squeeze_dim={squeeze_dim}, heads={num_heads_v}, window={window_size}, "
                       f"mlp_ratio={mlp_ratio}, up={upsampler}, scale={scale}x", flush=True)
 
@@ -1285,7 +1315,7 @@ def run(model_path: str, input_path: str, output_path: str,
                 # DocRes = restauration document (deskew/nettoyage), jamais d'upscale — comme
                 # cascadedgaze (ARCH_FIXED_SCALE=1 côté UI) : ignore scale_hint.
                 scale = 1
-                print(f"[Runner] DocRes manuel : dim={dim}, num_blocks={num_blocks}, heads={heads}, "
+                print(f"[Runner] DocRes {manual} : dim={dim}, num_blocks={num_blocks}, heads={heads}, "
                       f"refine={num_refinement_blocks}, ffn_exp={ffn_expansion_factor:.3f}, "
                       f"bias={bias}, norm={LayerNorm_type}, scale={scale}x", flush=True)
 
@@ -1295,26 +1325,35 @@ def run(model_path: str, input_path: str, output_path: str,
             # bury the actual verdict in the log.
             if len(_msg) > 600:
                 _msg = _msg[:600] + " […]"
-            print(f"[Runner] Fallback traiNNer manuel echec : {_msg}", flush=True)
+            print(tr(f"[Runner] Fallback traiNNer manuel echec : {_msg}", f"[Runner] Manual traiNNer fallback failed: {_msg}"), flush=True)
             model = None
 
     if model is None:
-        print("[Runner] ERREUR : architecture non reconnue — ni spandrel, ni les archs "
-              "traiNNer-redux/custom connues ne correspondent à ce modèle.", flush=True)
+        print(tr(
+            "[Runner] ERREUR : architecture non reconnue — ni spandrel, ni les archs "
+            "traiNNer-redux/custom connues ne correspondent à ce modèle.",
+            "[Runner] ERROR: unrecognized architecture — spandrel and the known traiNNer-redux and custom architectures could not identify this model.",
+        ), flush=True)
         try:
             _sd = _load_state_dict(model_path)
             _tops = sorted({k.split(".")[0] for k in _sd.keys()})
-            print(f"[Runner] Signature des clés (pour identification) : {', '.join(_tops[:15])}",
+            print(tr(
+                f"[Runner] Signature des clés (pour identification) : {', '.join(_tops[:15])}",
+                f"[Runner] Key signature (for identification): {', '.join(_tops[:15])}",
+            ),
                   flush=True)
             if any(t in _tops for t in ("flow_net", "temporal_fusion", "align_refine")):
-                print("[Runner] Ce modèle semble être un modèle VIDÉO multi-frames "
-                      "(flux optique / fusion temporelle), pas un modèle image.", flush=True)
+                print(tr(
+                    "[Runner] Ce modèle semble être un modèle VIDÉO multi-frames "
+                    "(flux optique / fusion temporelle), pas un modèle image.",
+                    "[Runner] This appears to be a multi-frame video model (optical flow / temporal fusion).",
+                ), flush=True)
         except Exception:
             pass
         sys.exit(1)
 
     model = model.to(device).eval()
-    print("[Runner] Modele pret.", flush=True)
+    print(tr("[Runner] Modele pret.", "[Runner] Model ready."), flush=True)
 
     # ── Inference ──
     img = Image.open(input_path).convert("RGB")
@@ -1357,7 +1396,7 @@ def run(model_path: str, input_path: str, output_path: str,
     out = np.transpose(out, (1, 2, 0))
     from runner_save import save_float
     save_float(out, output_path)
-    print(f"[Runner] Sauvegarde : {output_path}", flush=True)
+    print(tr(f"[Runner] Sauvegarde : {output_path}", f"[Runner] Saving: {output_path}"), flush=True)
 
     del model, img_t, out
     if torch.cuda.is_available():

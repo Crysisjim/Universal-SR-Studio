@@ -15,6 +15,11 @@ import os
 import math
 import traceback
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 # Force UTF-8 output so special chars don't crash on cp1252 consoles
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -60,7 +65,7 @@ def run(model_path: str, input_path: str, output_path: str) -> None:
     print(f"[Runner] Device : {device}", flush=True)
 
     # --- Load weights ---
-    print(f"[Runner] Chargement : {os.path.basename(model_path)}", flush=True)
+    print(tr(f"[Runner] Chargement : {os.path.basename(model_path)}", f"[Runner] Loading: {os.path.basename(model_path)}"), flush=True)
     state_dict = _load_state_dict(model_path)
 
     # --- Auto-detect feature_channels ---
@@ -85,11 +90,14 @@ def run(model_path: str, input_path: str, output_path: str) -> None:
     model = SpanPlus(feature_channels=fc, upscale=upscale, upsampler=upsampler).to(device)
     model.load_state_dict(state_dict, strict=True)
     model.eval()
-    print("[Runner] Modèle prêt.", flush=True)
+    print(tr("[Runner] Modèle prêt.", "[Runner] Model ready."), flush=True)
 
     # --- Load image ---
     img = Image.open(input_path).convert("RGB")
-    print(f"[Runner] Inférence {img.width}x{img.height} → {img.width*upscale}x{img.height*upscale}...", flush=True)
+    print(tr(
+        f"[Runner] Inférence {img.width}x{img.height} → {img.width*upscale}x{img.height*upscale}...",
+        f"[Runner] Inference {img.width}x{img.height} → {img.width * upscale}x{img.height * upscale}...",
+    ), flush=True)
     img_np = np.array(img).astype(np.float32) / 255.0
     img_t = torch.from_numpy(np.transpose(img_np, (2, 0, 1))).unsqueeze(0).to(device)
 
@@ -102,7 +110,7 @@ def run(model_path: str, input_path: str, output_path: str) -> None:
     out = np.transpose(out, (1, 2, 0))
     from runner_save import save_float
     save_float(out, output_path)
-    print(f"[Runner] ✅ Sauvegardé : {output_path}", flush=True)
+    print(tr(f"[Runner] ✅ Sauvegardé : {output_path}", f"[Runner] ✅ Saved: {output_path}"), flush=True)
 
     del model, img_t, out
     if torch.cuda.is_available():
@@ -119,6 +127,6 @@ if __name__ == "__main__":
     try:
         run(model_path, input_path, output_path)
     except Exception:
-        print("[Runner] ❌ ERREUR :", flush=True)
+        print(tr("[Runner] ❌ ERREUR :", "[Runner] ❌ ERROR:"), flush=True)
         traceback.print_exc()
         sys.exit(1)

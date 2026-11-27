@@ -20,6 +20,8 @@ Usage:
 import os
 import shutil
 
+from src.core.translations import script_tr as tr
+
 PATCH_FILENAME = "_usr_studio_custom_degradations.py"
 
 PATCH_CODE = '''"""
@@ -783,7 +785,7 @@ def install_patches(engine_dir: str, has_posterize: bool, has_banding: bool,
         with open(patch_path, "w", encoding="utf-8") as f:
             f.write(PATCH_CODE)
     except Exception as e:
-        print(f"[Custom Deg] Erreur ecriture patch: {e}")
+        print(tr(f"[Custom Deg] Erreur ecriture patch: {e}", f"[Custom Deg] Could not write patch: {e}"))
         return False
 
     # 2. Hook into the OTF dataset feed_data method
@@ -795,7 +797,10 @@ def install_patches(engine_dir: str, has_posterize: bool, has_banding: bool,
             break
 
     if not otf_file:
-        print("[Custom Deg] Fichier OTF dataset non trouve, patch limite a copie")
+        print(tr(
+            "[Custom Deg] Fichier OTF dataset non trouve, patch limite a copie",
+            "[Custom Deg] OTF dataset file not found; only the module was copied",
+        ))
         return True
 
     try:
@@ -842,16 +847,19 @@ def install_patches(engine_dir: str, has_posterize: bool, has_banding: bool,
                         in_feed = False
 
         if not injected:
-            print("[Custom Deg] Injection inline echouee, hook non installe")
+            print(tr("[Custom Deg] Injection inline echouee, hook non installe", "[Custom Deg] Inline injection failed; hook not installed"))
             return True
 
         with open(otf_file, "w", encoding="utf-8") as f:
             f.write("\n".join(out_lines))
 
-        print(f"[Custom Deg] Patches installes dans {os.path.basename(otf_file)}")
+        print(tr(
+            f"[Custom Deg] Patches installes dans {os.path.basename(otf_file)}",
+            f"[Custom Deg] Patches installed in {os.path.basename(otf_file)}",
+        ))
         return True
     except Exception as e:
-        print(f"[Custom Deg] Erreur patch OTF: {e}")
+        print(tr(f"[Custom Deg] Erreur patch OTF: {e}", f"[Custom Deg] Could not patch OTF: {e}"))
         return False
 
 
@@ -917,7 +925,7 @@ def install_patches_redux(engine_dir: str, has_any: bool) -> bool:
         with open(os.path.join(models_dir, PATCH_FILENAME), "w", encoding="utf-8") as f:
             f.write(PATCH_CODE)
     except Exception as e:
-        print(f"[Custom Deg redux] Erreur écriture module: {e}")
+        print(tr(f"[Custom Deg redux] Erreur écriture module: {e}", f"[Custom Deg redux] Could not write module: {e}"))
         return False
 
     target = os.path.join(models_dir, "realesrgan_model.py")
@@ -942,7 +950,10 @@ def install_patches_redux(engine_dir: str, has_any: bool) -> bool:
                     out.extend(indent + h for h in _REDUX_HOOK_LINES)
                     injected = True
         if not injected:
-            print("[Custom Deg redux] Point d'ancrage feed_data introuvable — hook non installé")
+            print(tr(
+                "[Custom Deg redux] Point d'ancrage feed_data introuvable — hook non installé",
+                "[Custom Deg redux] feed_data anchor not found — hook not installed",
+            ))
             return False
         backup = target + ".usr_studio_backup"
         if not os.path.exists(backup):
@@ -953,7 +964,7 @@ def install_patches_redux(engine_dir: str, has_any: bool) -> bool:
         with open(target, "r", encoding="utf-8") as f:
             return REDUX_HOOK_MARKER in f.read()
     except Exception as e:
-        print(f"[Custom Deg redux] Erreur patch: {e}")
+        print(tr(f"[Custom Deg redux] Erreur patch: {e}", f"[Custom Deg redux] Patch failed: {e}"))
         return False
 
 

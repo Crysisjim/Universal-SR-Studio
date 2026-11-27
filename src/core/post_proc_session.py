@@ -28,6 +28,8 @@ import subprocess
 import sys
 from typing import Callable, Optional
 
+from src.core.translations import script_tr as tr
+
 _WORKER = os.path.join(os.path.dirname(__file__), "post_proc_worker.py")
 
 
@@ -49,10 +51,10 @@ class PostProcSession:
 
     def start(self) -> bool:
         if not os.path.isfile(self._venv_py):
-            self._log(f"[PostProc] venv Python introuvable : {self._venv_py}")
+            self._log(tr(f"[PostProc] venv Python introuvable : {self._venv_py}", f"[PostProc] Python venv not found: {self._venv_py}"))
             return False
         if not os.path.isfile(_WORKER):
-            self._log(f"[PostProc] Worker introuvable : {_WORKER}")
+            self._log(tr(f"[PostProc] Worker introuvable : {_WORKER}", f"[PostProc] Worker not found: {_WORKER}"))
             return False
         _env = os.environ.copy()
         _env["PYTHONIOENCODING"] = "utf-8"
@@ -67,7 +69,7 @@ class PostProcSession:
             )
             return True
         except Exception as e:
-            self._log(f"[PostProc] Échec lancement : {e}")
+            self._log(tr(f"[PostProc] Échec lancement : {e}", f"[PostProc] Launch failed: {e}"))
             return False
 
     def stop(self) -> None:

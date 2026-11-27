@@ -12,6 +12,11 @@ import json
 import os
 import sys
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 
@@ -66,7 +71,7 @@ if __name__ == "__main__":
         main()
     except Exception as e:
         import traceback
-        print(f"ERREUR sequence_runner : {e}", flush=True)
+        print(tr(f"ERREUR sequence_runner : {e}", f"sequence_runner ERROR: {e}"), flush=True)
         print("RESULT " + json.dumps({"success": 0, "total": 0,
                                        "errors": [f"{e}\n{traceback.format_exc()[-600:]}"]}),
               flush=True)

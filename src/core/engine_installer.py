@@ -22,6 +22,7 @@ import os
 import shutil
 
 from src.core import engine_paths as ep
+from src.core.translations import script_tr as tr
 from src.core.engine_constraints import CONSTRAINTS as _CONSTRAINTS
 
 # onnxruntime-gpu >= 1.27 is built for CUDA 13 (PyPI default since 1.27): it neither
@@ -255,11 +256,11 @@ if _MAMBA_WHL and os.path.exists(_MAMBA_WHL):
     except Exception:
         _tv = ""
     if _tv.startswith("2.7.0+cu126") and _tv.endswith("True"):
-        print(">> Install mamba_ssm (kernel CUDA MambaIR, build Windows embarque)...", flush=True)
+        print(tr(">> Installation de mamba_ssm (noyau CUDA MambaIR, build Windows embarqué)...", ">> Installing mamba_ssm (MambaIR CUDA kernel, bundled Windows build)..."), flush=True)
         if subprocess.call([{vpy_var}, "-m", "pip", "install", "--no-deps", _MAMBA_WHL]) != 0:
-            print(">> [WARN] mamba_ssm non installe : MambaIR utilisera le scan pur PyTorch (lent).", flush=True)
+            print(tr(">> [WARN] mamba_ssm non installé : MambaIR utilisera le scan PyTorch (lent).", ">> [WARN] mamba_ssm was not installed: MambaIR will use the PyTorch scan (slow)."), flush=True)
     else:
-        print(">> mamba_ssm embarque prevu pour torch 2.7.0+cu126 (venv : " + (_tv or "?") + ") : ignore, MambaIR utilisera le scan pur PyTorch.", flush=True)
+        print(tr(">> mamba_ssm embarqué ignoré : il requiert torch 2.7.0+cu126. MambaIR utilisera le scan PyTorch.", ">> Skipping bundled mamba_ssm: it requires torch 2.7.0+cu126. MambaIR will use the PyTorch scan."), "(", _tv or "?", ")", flush=True)
 """, indent)
 
 
@@ -300,6 +301,18 @@ def _write(path: str, content: str) -> None:
 
 # ── 1) Python portable ───────────────────────────────────────────────────────
 
+def _installer_i18n_code() -> str:
+    is_en = os.environ.get("USRS_UI_LANG") == "en"
+    return f"""
+import sys
+
+sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+
+def tr(fr, en):
+    return en if {is_en!r} else fr
+"""
+
+
 def build_portable_python_script() -> tuple[list[str], str] | None:
     """Écrit install_runtime.py (télécharge python embeddable + pip + virtualenv).
     Renvoie (cmd, cwd) ou None si aucun python système pour amorcer."""
@@ -310,7 +323,7 @@ def build_portable_python_script() -> tuple[list[str], str] | None:
     runtimes = ep.runtimes_path()
     target_dir = os.path.join(runtimes, ep.PORTABLE_PY_DIRNAME)
     script_path = os.path.join(base, "install_runtime.py")
-    content = f"""
+    content = f"""{_installer_i18n_code()}
 import urllib.request, zipfile, os, sys, ssl
 try: ssl._create_default_https_context = ssl._create_unverified_context
 except Exception: pass
@@ -325,10 +338,10 @@ if os.path.exists(target_dir):
 os.makedirs(runtimes_path, exist_ok=True)
 os.makedirs(target_dir, exist_ok=True)
 url = 'https://www.python.org/ftp/python/{ep.PYTHON_PATCH}/python-{ep.PYTHON_PATCH}-embed-amd64.zip'
-log('Download Python {ep.PYTHON_PATCH}...')
+log(tr('Téléchargement de Python {ep.PYTHON_PATCH}...', 'Downloading Python {ep.PYTHON_PATCH}...'))
 try: urllib.request.urlretrieve(url, zip_path)
 except Exception: sys.exit(1)
-log('Extraction...')
+log(tr('Extraction...', 'Extracting...'))
 with zipfile.ZipFile(zip_path, 'r') as z: z.extractall(target_dir)
 os.remove(zip_path)
 pth = os.path.join(target_dir, "python312._pth")
@@ -340,15 +353,15 @@ gp = os.path.join(target_dir, "get-pip.py")
 try: urllib.request.urlretrieve('https://bootstrap.pypa.io/get-pip.py', gp)
 except Exception: pass
 py = os.path.join(target_dir, "python.exe")
-log('Install PIP + Virtualenv...')
+log(tr('Installation de pip et virtualenv...', 'Installing pip and virtualenv...'))
 # list form (not os.system): user folders with spaces (e.g. "Jean Dupont") must work
 import subprocess as _sp
 _rc1 = _sp.call([py, gp])
 _rc2 = _sp.call([py, "-m", "pip", "install", "virtualenv", "--no-warn-script-location"])
 if _rc1 != 0 or _rc2 != 0:
-    log('[ERREUR] pip / virtualenv non installe (codes ' + str(_rc1) + ', ' + str(_rc2) + ')')
+    log(tr('[ERREUR] pip / virtualenv non installé (codes ', '[ERROR] pip / virtualenv was not installed (exit codes ') + str(_rc1) + ', ' + str(_rc2) + ')')
     import sys as _sys; _sys.exit(1)
-log('[OK] TERMINE !')
+log(tr('[OK] TERMINÉ !', '[OK] DONE!'))
 try: import os as _os; _os.remove(__file__)
 except Exception: pass
 """
@@ -378,7 +391,7 @@ def build_engine_install_script(engine_name: str) -> tuple[list[str], str] | Non
     want_ver = torch_pkg.split("==")[1] if "==" in torch_pkg else ""
     cuda_label = f"{rec.get('torch_version', '?')} CUDA {cuda_tag}"
     script_path = os.path.join(base, f"install_{eng}.py")
-    content = f"""
+    content = f"""{_installer_i18n_code()}
 import os, sys, subprocess
 {_TRITON_HELPERS}
 def log(msg): print(f'>> {{msg}}', flush=True)
@@ -425,14 +438,14 @@ def _download_source():
     _repo = GIT_URL.rstrip("/").removesuffix(".git").split("github.com/")[1]
     _ref = GIT_PIN or ("refs/heads/" + GIT_BRANCH)
     _url = "https://codeload.github.com/" + _repo + "/zip/" + _ref
-    log("Telechargement du code source (" + (GIT_PIN[:8] if GIT_PIN else GIT_BRANCH) + ") sans git...")
+    log(tr("Téléchargement du code source (", "Downloading source code (") + (GIT_PIN[:8] if GIT_PIN else GIT_BRANCH) + tr(") sans Git...", ") without Git..."))
     _zp = os.path.join(tempfile.gettempdir(), "usrs_engine_src.zip")
     for _att in range(1, 4):
         try:
             urllib.request.urlretrieve(_url, _zp)
             break
         except Exception as _e:
-            log("  tentative " + str(_att) + "/3 echouee : " + str(_e))
+            log(tr("  tentative ", "  attempt ") + str(_att) + tr("/3 échouée : ", "/3 failed: ") + str(_e))
     else:
         return False
     with zipfile.ZipFile(_zp) as _z:
@@ -454,11 +467,11 @@ def _download_source():
 _clone_ok = True
 _used_git = False
 if os.path.exists(_git_head) and not _has_git:
-    log("Depot git present mais git introuvable : mise a jour par telechargement.")
+    log(tr("Dépôt Git présent mais Git introuvable : mise à jour par téléchargement.", "Git repository found but Git is unavailable: downloading the update."))
     _clone_ok = _download_source()
 elif not os.path.exists(_git_head) and (not _has_git or _has_user_data):
     if _has_user_data:
-        log("Donnees utilisateur detectees dans le dossier moteur : rien n'est supprime.")
+        log(tr("Données utilisateur détectées dans le dossier moteur : rien n’est supprimé.", "User data found in the engine folder: no files removed."))
     _clone_ok = _download_source()
 elif not os.path.exists(_git_head):
     _used_git = True
@@ -472,24 +485,24 @@ elif not os.path.exists(_git_head):
     # all), and TARGET always has at least the requirements.txt this same
     # script writes below on a first partial run — so the directory must be
     # emptied, not just its .git, before retrying the clone.
-    log(f"Git Clone (branch {{GIT_BRANCH}})...")
+    log(tr(f"Clonage Git (branche {{GIT_BRANCH}})...", f"Git clone (branch {{GIT_BRANCH}})..."))
     for _entry in os.listdir(TARGET):
         _p = os.path.join(TARGET, _entry)
         try:
             _force_rmtree(_p) if os.path.isdir(_p) else os.remove(_p)
         except Exception as _e:
-            log(f"[WARN] Nettoyage {{_entry}} : {{_e}}")
+            log(tr(f"[WARN] Nettoyage {{_entry}} : {{_e}}", f"[WARN] Cleanup {{_entry}}: {{_e}}"))
     _rc = subprocess.call(['git', 'clone', '-b', GIT_BRANCH, GIT_URL, '.'], cwd=TARGET, shell=True)
     _clone_ok = (_rc == 0) and os.path.exists(_git_head)
 else:
     _used_git = True
-    log(f"Git Pull (branch {{GIT_BRANCH}})...")
+    log(tr(f"Mise à jour Git (branche {{GIT_BRANCH}})...", f"Git pull (branch {{GIT_BRANCH}})..."))
     subprocess.call(['git', 'checkout', GIT_BRANCH], cwd=TARGET, shell=True)
     _rc = subprocess.call(['git', 'pull', 'origin', GIT_BRANCH], cwd=TARGET, shell=True)
     _clone_ok = (_rc == 0)
 if _clone_ok and GIT_PIN and _used_git:
     # Tested commit of the branch (see engine_paths.REDUX_GIT_PIN).
-    log(f"Git checkout {{GIT_PIN[:8]}} (version testée)...")
+    log(tr(f"Git checkout {{GIT_PIN[:8]}} (version testée)...", f"Git checkout {{GIT_PIN[:8]}} (tested version)..."))
     _clone_ok = subprocess.call(['git', 'checkout', GIT_PIN], cwd=TARGET, shell=True) == 0
 if not _clone_ok:
     # Never seen before this fix: a failed clone/pull used to fall straight
@@ -498,15 +511,15 @@ if not _clone_ok:
     # itself — so the UI showed a fully green install after a run that fetched
     # no source at all (2026-09-17 fix, found from a real failed NeoSR install
     # log: "fatal: not a git repository", exit code 0, "[OK] TERMINE !").
-    log("[ERREUR] Le clone/pull Git a échoué — le code source du moteur n'a pas été récupéré.")
-    log("         Verifie ta connexion internet (ou proxy/antivirus), puis relance l installation.")
+    log(tr("[ERREUR] Le clone/pull Git a échoué — le code source du moteur n’a pas été récupéré.", "[ERROR] Git clone/pull failed — the engine source could not be retrieved."))
+    log(tr("         Vérifie ta connexion (ou proxy/antivirus), puis relance l’installation.", "         Check your network, proxy, or antivirus settings, then retry the installation."))
     sys.exit(1)
 if not os.path.exists(REQ_FILE):
     with open(REQ_FILE, "w", encoding="utf-8") as f: f.write('''{_REQS}''')
 with open(CONSTRAINTS_FILE, "w", encoding="utf-8") as f: f.write({_CONSTRAINTS!r})
 VPY = os.path.join(VENV_DIR, "Scripts", "python.exe") if sys.platform == "win32" else os.path.join(VENV_DIR, "bin", "python")
 if not os.path.exists(VENV_DIR):
-    log("Creation VENV partage (runtimes/.venv)...")
+    log(tr("Création du venv partagé (runtimes/.venv)...", "Creating shared venv (runtimes/.venv)..."))
     # --app-data : dossier de cache dédié dans runtimes/ → évite l'avertissement
     # "could not migrate app data ... virtualenv" (migration du cache global).
     APPDATA = os.path.join(os.path.dirname(VENV_DIR), "_virtualenv_appdata")
@@ -516,7 +529,7 @@ if not os.path.exists(VENV_DIR):
     # "could not migrate app data ...". --app-data en plus pour etre sur.
     _venv_env = dict(os.environ); _venv_env["VIRTUALENV_OVERRIDE_APP_DATA"] = APPDATA
     subprocess.call([PORTABLE_PY, "-m", "virtualenv", "--app-data", APPDATA, VENV_DIR], cwd=TARGET, env=_venv_env)
-log("Update PIP...")
+log(tr("Mise à jour de pip...", "Updating pip..."))
 # python -m pip (pas pip.exe : Windows refuse que pip se mette a jour lui-meme).
 subprocess.call([VPY, "-m", "pip", "install", "--upgrade", "pip", "wheel"], cwd=TARGET)
 
@@ -542,26 +555,26 @@ def _install_torch_cuda(reason=""):
     if _driver_warning:
         log("[WARN] " + _driver_warning)
     for _att in range(1, 6):
-        log("Install Torch {cuda_label} (~2.8 GB) - tentative " + str(_att) + "/5...")
+        log(tr("Installation de PyTorch {cuda_label} (~2,8 Go) — tentative ", "Installing PyTorch {cuda_label} (~2.8 GB) — attempt ") + str(_att) + "/5...")
         _rc = subprocess.call([VPY, "-m", "pip", "install", "{torch_pkg}", "{tv_pkg}",
                                "--index-url", "{whl_url}", "--no-cache-dir",
                                "--retries", "5", "--timeout", "60"], cwd=TARGET)
         if _rc == 0 and _torch_is_ok():
-            log("Torch " + _torch_ver() + " installe OK.")
+            log("PyTorch " + _torch_ver() + tr(" installé.", " installed."))
             return True
-        log("Echec/coupure reseau pendant le telechargement torch - nouvelle tentative...")
-    log("[ERREUR] Torch CUDA n'a pas pu etre installe apres 5 tentatives (reseau).")
-    log("         Verifie ta connexion / antivirus / proxy, puis relance via le bouton")
-    log("         'Installer / MAJ PyTorch (GPU)'. L'entrainement ne marchera pas sans torch.")
+        log(tr("Coupure réseau pendant le téléchargement de PyTorch — nouvelle tentative...", "Network error while downloading PyTorch — retrying..."))
+    log(tr("[ERREUR] PyTorch CUDA n’a pas pu être installé après 5 tentatives (réseau).", "[ERROR] PyTorch CUDA installation failed after 5 attempts (network error)."))
+    log(tr("         Vérifie ta connexion, ton antivirus ou ton proxy, puis réessaie avec", "         Check your network, antivirus, or proxy settings, then retry using"))
+    log(tr("         « Installer / MAJ PyTorch (GPU) ». L’entraînement requiert PyTorch.", "         “Install / Update PyTorch (GPU)”. Training requires PyTorch."))
     return False
 
 # Torch CUDA EN PREMIER : evite que les deps tirent un torch recent (~123 MB) jete ensuite.
 if _torch_is_ok():
-    log("Torch " + _torch_ver() + " CUDA deja installe - skip re-download.")
+    log("PyTorch " + _torch_ver() + tr(" CUDA déjà installé — téléchargement ignoré.", " CUDA already installed — skipping download."))
 else:
     _install_torch_cuda("Install Torch EN PREMIER (evite le double download)...")
 
-log("Install Deps (torch CUDA deja present -> pas de re-telechargement)...")
+log(tr("Installation des dépendances (PyTorch CUDA déjà présent)...", "Installing dependencies (PyTorch CUDA already installed)..."))
 # F25: every step's return code counts; a partial install no longer exits 0
 _fails = []
 if subprocess.call([VPY, "-m", "pip", "install", "-r", "requirements.txt", "-c", CONSTRAINTS_FILE], cwd=TARGET) != 0:
@@ -573,7 +586,7 @@ if subprocess.call([VPY, "-m", "pip", "install", *{_APP_DEPS!r}, "-c", CONSTRAIN
 if not _torch_is_ok():
     _install_torch_cuda("Une dep a modifie torch -> reassertion CUDA...")
 
-log("Migration pynvml -> nvidia-ml-py (supprime FutureWarning PyTorch)...")
+log(tr("Migration pynvml → nvidia-ml-py (supprime le FutureWarning de PyTorch)...", "Migrating pynvml → nvidia-ml-py (removes the PyTorch FutureWarning)..."))
 subprocess.call([VPY, "-m", "pip", "uninstall", "pynvml", "-y"], cwd=TARGET)
 subprocess.call([VPY, "-m", "pip", "install", "nvidia-ml-py", "-c", CONSTRAINTS_FILE], cwd=TARGET)
 if not _torch_is_ok():
@@ -584,9 +597,9 @@ elif not {_triton_install_call("VPY", portable_py, shared_venv)}:
 try: import os as _os; _os.remove(__file__)
 except Exception: pass
 if _fails:
-    log("[ERREUR] Installation incomplete : " + ", ".join(_fails) + " - relance l'installation (ou 'Installer/MAJ PyTorch (GPU)' pour torch).")
+    log(tr("[ERREUR] Installation incomplète : ", "[ERROR] Incomplete installation: ") + ", ".join(_fails) + tr(" — relance l’installation (ou « Installer / MAJ PyTorch (GPU) » pour PyTorch).", " — retry the installation (or use “Install / Update PyTorch (GPU)” for PyTorch)."))
     sys.exit(1)
-log("[OK] TERMINE !")
+log(tr("[OK] TERMINÉ !", "[OK] DONE!"))
 """
     _write(script_path, content)
     # The console runs the script with the engine folder as working directory: on a
@@ -611,7 +624,7 @@ def build_deps_only_script() -> tuple[list[str], str] | None:
     cuda_tag = rec.get("cuda_tag", "cu126")
     pkgs = _REQS.splitlines() + ["torchvision"]
     script_path = os.path.join(base, "update_deps_temp.py")
-    content = f"""
+    content = f"""{_installer_i18n_code()}
 import subprocess, sys, os, shutil
 {_TRITON_HELPERS}
 py_exe = r'{venv_py}'
@@ -625,7 +638,7 @@ def _torch_ok():
     except Exception:
         return False
 pkgs = {pkgs!r}
-print(">> Environnement :", py_exe, flush=True)
+print(tr(">> Environnement :", ">> Environment:"), py_exe, flush=True)
 _cf = os.path.join(os.path.dirname(os.path.abspath(__file__)), "usrs_constraints.txt")
 with open(_cf, "w", encoding="utf-8") as f: f.write({_CONSTRAINTS!r})
 cmd = [py_exe, "-m", "pip", "install"] + pkgs + ["--no-warn-script-location", "-c", _cf]
@@ -648,23 +661,23 @@ try:
         _driver_warning = {rec.get("driver_warning", "")!r}
         if _driver_warning:
             print(">> [WARN] " + _driver_warning, flush=True)
-        print(">> Reassertion PyTorch CUDA (override torch CPU eventuel)...", flush=True)
+        print(tr(">> Réinstallation de PyTorch CUDA (remplace la version CPU si présente)...", ">> Reinstalling PyTorch CUDA (replaces any CPU build)..."), flush=True)
         for _att in range(1, 6):
-            print(">> Torch tentative " + str(_att) + "/5...", flush=True)
+            print(tr(">> PyTorch, tentative ", ">> PyTorch, attempt ") + str(_att) + "/5...", flush=True)
             _rc = subprocess.call([py_exe, "-m", "pip", "install", "{torch_pkg}", "{tv_pkg}",
                                    "--index-url", "{whl_url}", "--no-cache-dir",
                                    "--retries", "5", "--timeout", "60"])
             if _rc == 0 and _torch_ok():
                 break
-            print(">> Coupure reseau - nouvelle tentative...", flush=True)
+            print(tr(">> Coupure réseau — nouvelle tentative...", ">> Network error — retrying..."), flush=True)
         else:
-            raise RuntimeError("PyTorch CUDA : échec après 5 tentatives.")
+            raise RuntimeError(tr("PyTorch CUDA : échec après 5 tentatives.", "PyTorch CUDA: failed after 5 attempts."))
         if not {_triton_install_call("py_exe", ep.portable_python(), ep.shared_venv_dir())}:
-            raise RuntimeError("Triton 3.8 : échec de l’installation.")
+            raise RuntimeError(tr("Triton 3.8 : échec de l’installation.", "Triton 3.8: installation failed."))
 {_mamba_install_code("py_exe", "    ")}
-    print(">> [SUCCES] Toutes les dependances sont installees.", flush=True)
+    print(tr(">> [SUCCÈS] Toutes les dépendances sont installées.", ">> [SUCCESS] All dependencies are installed."), flush=True)
 except Exception as e:
-    print(">> [ERREUR]", e, flush=True); sys.exit(1)
+    print(tr(">> [ERREUR]", ">> [ERROR]"), e, flush=True); sys.exit(1)
 try: import os as _os; _os.remove(__file__)
 except Exception: pass
 """
@@ -687,7 +700,7 @@ def build_torch_install_script() -> tuple[list[str], str] | None:
     script_path = os.path.join(base, "install_torch_temp.py")
     want_ver = torch_pkg.split("==")[1] if "==" in torch_pkg else ""
     cuda_tag = rec.get("cuda_tag", "cu126")
-    content = f"""
+    content = f"""{_installer_i18n_code()}
 import subprocess, sys
 {_TRITON_HELPERS}
 py_exe = r'{venv_py}'
@@ -700,7 +713,7 @@ def _torch_ok():
         return _it == _want_ver + "+" + _cuda_tag
     except Exception:
         return False
-print(">> (Re)installation PyTorch {label} GPU-matched...", flush=True)
+print(tr(">> (Ré)installation de PyTorch {label} pour ce GPU...", ">> (Re)installing PyTorch {label} for this GPU..."), flush=True)
 _driver_warning = {rec.get("driver_warning", "")!r}
 if _driver_warning:
     print(">> [WARN] " + _driver_warning, flush=True)
@@ -708,20 +721,20 @@ if _driver_warning:
 # sujet aux coupures SSL sur gros fichiers via AV/proxy).
 _ok = False
 for _att in range(1, 6):
-    print(">> Tentative " + str(_att) + "/5...", flush=True)
+    print(tr(">> Tentative ", ">> Attempt ") + str(_att) + "/5...", flush=True)
     _rc = subprocess.call([py_exe, "-m", "pip", "install", "{torch_pkg}", "{tv_pkg}",
                            "--index-url", "{whl_url}", "--no-cache-dir",
                            "--retries", "5", "--timeout", "60"])
     if _rc == 0 and _torch_ok():
         _ok = True; break
-    print(">> Coupure reseau pendant le telechargement - nouvelle tentative...", flush=True)
+    print(tr(">> Coupure réseau pendant le téléchargement — nouvelle tentative...", ">> Network error during download — retrying..."), flush=True)
 if _ok:
     if not {_triton_install_call("py_exe", ep.portable_python(), ep.shared_venv_dir())}:
-        print(">> [ERREUR] Triton 3.8 : échec de l’installation.", flush=True)
+        print(tr(">> [ERREUR] Triton 3.8 : échec de l’installation.", ">> [ERROR] Triton 3.8: installation failed."), flush=True)
         sys.exit(1)
-    print(">> [SUCCES] PyTorch CUDA et Triton installés.", flush=True)
+    print(tr(">> [SUCCÈS] PyTorch CUDA et Triton installés.", ">> [SUCCESS] PyTorch CUDA and Triton installed."), flush=True)
 else:
-    print(">> [ERREUR] Echec apres 5 tentatives (reseau/AV/proxy). Reessaie plus tard.", flush=True)
+    print(tr(">> [ERREUR] Échec après 5 tentatives (réseau/antivirus/proxy). Réessaie plus tard.", ">> [ERROR] Failed after 5 attempts (network/antivirus/proxy). Try again later."), flush=True)
     sys.exit(1)
 try: import os as _os; _os.remove(__file__)
 except Exception: pass

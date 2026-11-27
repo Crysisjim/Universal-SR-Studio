@@ -14,6 +14,11 @@ import sys
 import traceback as _tb
 from pathlib import Path
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 if hasattr(sys.stderr, "reconfigure"):
@@ -81,11 +86,14 @@ def _build_from_registry(arch_name: str, state_dict: dict):
     import traiNNer.archs  # populate registry
     from traiNNer.utils.registry import ARCH_REGISTRY
     if arch_name not in ARCH_REGISTRY._obj_map:
-        raise ValueError(f"Arch '{arch_name}' introuvable dans ARCH_REGISTRY. "
-                         f"Archs dispo: {sorted(ARCH_REGISTRY._obj_map.keys())[:20]}")
+        raise ValueError(tr(
+            f"Arch '{arch_name}' introuvable dans ARCH_REGISTRY. "
+            f"Archs dispo: {sorted(ARCH_REGISTRY._obj_map.keys())[:20]}",
+            f"Architecture '{arch_name}' not found in ARCH_REGISTRY. Available: {sorted(ARCH_REGISTRY._obj_map.keys())[:20]}",
+        ))
     cls = ARCH_REGISTRY.get(arch_name)
     scale = _detect_scale_from_state_dict(state_dict)
-    print(f"[Runner] Scale détecté: {scale}x", flush=True)
+    print(tr(f"[Runner] Scale détecté: {scale}x", f"[Runner] Detected scale: {scale}x"), flush=True)
     # Essaie avec scale détecté, fallback sans arg
     try:
         model = cls(scale=scale)
@@ -95,7 +103,10 @@ def _build_from_registry(arch_name: str, state_dict: dict):
     try:
         model.load_state_dict(state_dict, strict=True)
     except RuntimeError as e:
-        print(f"[Runner] strict=True échoué ({e}), essai strict=False…", flush=True)
+        print(tr(
+            f"[Runner] strict=True échoué ({e}), essai strict=False…",
+            f"[Runner] strict=True failed ({e}), trying strict=False…",
+        ), flush=True)
         model.load_state_dict(state_dict, strict=False)
     return model
 
@@ -157,14 +168,20 @@ def run(model_path: str, input_path: str, output_path: str, arch_hint: str = "")
         print(f"[Runner] Arch (spandrel): {type(model).__name__}", flush=True)
     except Exception as sp_err:
         sp_name = type(sp_err).__name__
-        print(f"[Runner] spandrel échoué ({sp_name}), fallback traiNNer registry…", flush=True)
+        print(tr(
+            f"[Runner] spandrel échoué ({sp_name}), fallback traiNNer registry…",
+            f"[Runner] spandrel failed ({sp_name}), falling back to the traiNNer registry…",
+        ), flush=True)
 
     # ── 2. Fallback traiNNer registry ─────────────────────────────────────────
     if model is None:
         if not arch_hint:
             raise RuntimeError(
-                "spandrel ne reconnaît pas l'arch et aucun arch_hint fourni. "
-                "Passer le nom d'arch en 4ème argument."
+                tr(
+                    "spandrel ne reconnaît pas l'arch et aucun arch_hint fourni. "
+                    "Passer le nom d'arch en 4ème argument.",
+                    "spandrel did not recognize the architecture and no arch_hint was provided. Pass the architecture name as the fourth argument.",
+                )
             )
         state_dict = _load_state_dict_raw(model_path)
         model = _build_from_registry(arch_hint, state_dict).to(device).eval()
@@ -184,13 +201,13 @@ def run(model_path: str, input_path: str, output_path: str, arch_hint: str = "")
     out_img = Image.fromarray((out_arr * 255.0).round().astype(np.uint8))
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
     out_img.save(output_path)
-    print(f"[Runner] Sauvegardé: {output_path}", flush=True)
+    print(tr(f"[Runner] Sauvegardé: {output_path}", f"[Runner] Saved: {output_path}"), flush=True)
 
 
 if __name__ == "__main__":
     try:
         run(_model_path, _input_path, _output_path, _arch_hint)
     except Exception as e:
-        print(f"[Runner] ERREUR: {type(e).__name__}: {e}", flush=True)
+        print(tr(f"[Runner] ERREUR: {type(e).__name__}: {e}", f"[Runner] ERROR: {type(e).__name__}: {e}"), flush=True)
         _tb.print_exc(file=sys.stdout)  # traceback sur stdout (capturé par le bench)
         sys.exit(1)

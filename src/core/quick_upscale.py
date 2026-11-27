@@ -13,6 +13,8 @@ import threading
 import traceback
 from typing import Optional, Tuple, Callable
 
+from src.core.translations import script_tr as tr
+
 try:
     import torch
     import torch.nn.functional as F
@@ -849,7 +851,7 @@ def color_fix_image(
                 guided = _guided_color_fix_subprocess(sr_np, _src_pil, device=device)
             correction = guided - sr_np
         except Exception as e:
-            raise RuntimeError(f"Color Fix guided (aniCC) indisponible : {e}") from e
+            raise RuntimeError(tr(f"Color Fix guided (aniCC) indisponible : {e}", f"Guided Color Fix (aniCC) unavailable: {e}")) from e
 
     else:
         return sr_np
@@ -976,9 +978,12 @@ def _save_output(
         # above it) — reusing that proven pyvips-based writer here instead.
         if not PYVIPS_AVAILABLE:
             raise RuntimeError(
-                "Sortie 16-bit demandée mais pyvips n'est pas installé "
-                "(pip install pyvips pyvips-binary). Pillow ne peut pas "
-                "écrire un vrai PNG/TIFF 16-bit par canal pour du RGB."
+                tr(
+                    "Sortie 16-bit demandée mais pyvips n'est pas installé "
+                    "(pip install pyvips pyvips-binary). Pillow ne peut pas "
+                    "écrire un vrai PNG/TIFF 16-bit par canal pour du RGB.",
+                    "16-bit output requires pyvips (pip install pyvips pyvips-binary). Pillow cannot write true 16-bit-per-channel RGB PNG/TIFF.",
+                )
             )
         arr16 = (float_arr * 65535.0).round().clip(0, 65535).astype(np.uint16)
         h, w, c = arr16.shape
@@ -1030,15 +1035,18 @@ def _onnx_upscale(
         import onnxruntime as ort
     except ImportError:
         return False, (
-            "onnxruntime non installé.\n"
-            "Installez avec : pip install onnxruntime-gpu\n"
-            "(ou onnxruntime pour CPU uniquement)"
+            tr(
+                "onnxruntime non installé.\n"
+                "Installez avec : pip install onnxruntime-gpu\n"
+                "(ou onnxruntime pour CPU uniquement)",
+                "onnxruntime is not installed.\nInstall with: pip install onnxruntime-gpu\n(or onnxruntime for CPU only)",
+            )
         )
 
     if not IMAGING_AVAILABLE:
-        return False, "Pillow/NumPy non installé"
+        return False, tr("Pillow/NumPy non installé", "Pillow/NumPy is not installed")
 
-    log("ONNX: chargement du modele...")
+    log(tr("ONNX: chargement du modele...", "ONNX: loading model..."))
     _prog(0.08)
 
     providers = []
@@ -1053,19 +1061,19 @@ def _onnx_upscale(
     try:
         sess = ort.InferenceSession(model_path, providers=providers)
     except Exception as e:
-        return False, f"Impossible de charger le modele ONNX : {e}"
+        return False, tr(f"Impossible de charger le modele ONNX : {e}", f"Could not load the ONNX model: {e}")
 
     active = sess.get_providers()
-    log(f"ONNX: providers actifs = {active}")
+    log(tr(f"ONNX: providers actifs = {active}", f"ONNX: active providers = {active}"))
     _prog(0.25)
 
     # Load image
-    log(f"Lecture : {os.path.basename(input_path)}")
+    log(tr(f"Lecture : {os.path.basename(input_path)}", f"Reading: {os.path.basename(input_path)}"))
     img = Image.open(input_path).convert("RGB")
     img_np = np.array(img).astype(np.float32) / 255.0
     img_t = np.transpose(img_np, (2, 0, 1))[np.newaxis]  # [1, 3, H, W]
 
-    log(f"ONNX: inference {img.width}x{img.height}...")
+    log(tr(f"ONNX: inference {img.width}x{img.height}...", f"ONNX: inference {img.width}x{img.height}..."))
     _prog(0.50)
 
     inp_name = sess.get_inputs()[0].name
@@ -1080,11 +1088,14 @@ def _onnx_upscale(
         err = str(e)
         if "newbyteorder" in err:
             return False, (
-                "Erreur inference ONNX : onnxruntime incompatible avec NumPy 2.0.\n"
-                "Fix : pip install \"onnxruntime-gpu>=1.18.0,<1.27\"\n"
-                f"(détail : {err})"
+                tr(
+                    "Erreur inference ONNX : onnxruntime incompatible avec NumPy 2.0.\n"
+                    "Fix : pip install \"onnxruntime-gpu>=1.18.0,<1.27\"\n"
+                    f"(détail : {err})",
+                    f"ONNX inference error: onnxruntime is incompatible with NumPy 2.0.\nFix: pip install \"onnxruntime-gpu>=1.18.0,<1.27\"\n(details: {err})",
+                )
             )
-        return False, f"Erreur inference ONNX : {e}"
+        return False, tr(f"Erreur inference ONNX : {e}", f"ONNX inference error: {e}")
     out_np = out_np.astype(np.float32)  # always convert output back to float32
 
     _prog(0.90)
@@ -1097,8 +1108,8 @@ def _onnx_upscale(
     _save_output(out_np, output_path, out_format, bit_depth, quality)
 
     _prog(1.0)
-    log(f"ONNX OK : {output_path}")
-    return True, f"ONNX upscale réussi : {os.path.basename(output_path)}"
+    log(tr(f"ONNX OK : {output_path}", f"ONNX complete: {output_path}"))
+    return True, tr(f"ONNX upscale réussi : {os.path.basename(output_path)}", f"ONNX upscale complete: {os.path.basename(output_path)}")
 
 
 def _onnx_subprocess_infer(model_path, input_path, output_path, log, progress_callback,
@@ -1107,11 +1118,12 @@ def _onnx_subprocess_infer(model_path, input_path, output_path, log, progress_ca
     import subprocess
     venv_py = next((p for p in [_TRAINNER_VENV_PY, _NEOSR_VENV_PY] if os.path.exists(p)), None)
     if not venv_py:
-        return False, "Aucun venv moteur trouvé pour l'inférence ONNX."
+        return False, tr("Aucun venv moteur trouvé pour l'inférence ONNX.", "No engine venv found for ONNX inference.")
     if not os.path.isfile(_ONNX_RUNNER):
-        return False, f"Runner ONNX introuvable : {_ONNX_RUNNER}"
-    _PROGRESS_MAP = [("[ONNX] Chargement", 0.10), ("[ONNX] Providers", 0.25),
-                     ("[ONNX] Inference", 0.55), ("[ONNX] Sauvegarde", 0.92)]
+        return False, tr(f"Runner ONNX introuvable : {_ONNX_RUNNER}", f"ONNX runner not found: {_ONNX_RUNNER}")
+    _PROGRESS_MAP = [(tr("[ONNX] Chargement", "[ONNX] Loading model"), 0.10),
+                     (tr("[ONNX] Providers", "[ONNX] Active providers"), 0.25),
+                     ("[ONNX] Inference", 0.55), (tr("[ONNX] Sauvegarde", "[ONNX] Saving"), 0.92)]
     cmd = [venv_py, _ONNX_RUNNER, model_path, input_path, output_path,
            str(out_format), str(bit_depth), str(quality)]
     try:
@@ -1124,14 +1136,14 @@ def _onnx_subprocess_infer(model_path, input_path, output_path, log, progress_ca
         killed = _run_proc_with_stop(proc, _PROGRESS_MAP, log, progress_callback, stop_event)
         proc.stdout.close()
         if killed:
-            return False, "Arrêt demandé par l'utilisateur."
+            return False, tr("Arrêt demandé par l'utilisateur.", "Stop requested by the user.")
     except Exception as e:
-        return False, f"Erreur lancement subprocess ONNX : {e}"
+        return False, tr(f"Erreur lancement subprocess ONNX : {e}", f"Could not start the ONNX subprocess: {e}")
     if proc.returncode == 0:
         if progress_callback:
             progress_callback(1.0)
         return True, f"ONNX (subprocess) : {os.path.basename(output_path)}"
-    return False, f"Subprocess ONNX a échoué (code {proc.returncode})"
+    return False, tr(f"Subprocess ONNX a échoué (code {proc.returncode})", f"ONNX subprocess failed (exit code {proc.returncode})")
 
 
 # ─── Subprocess helper : non-blocking reader + immediate kill ─────
@@ -1267,10 +1279,16 @@ class PersistentNeoSRSession:
     def start(self) -> bool:
         import subprocess as _sp
         if not os.path.isfile(self._venv_py):
-            self._log(f"[ESC-Persistent] venv Python introuvable : {self._venv_py}")
+            self._log(tr(
+                f"[ESC-Persistent] venv Python introuvable : {self._venv_py}",
+                f"[ESC-Persistent] Python venv not found: {self._venv_py}",
+            ))
             return False
         if not os.path.isfile(_PERSISTENT_NEOSR_WORKER):
-            self._log(f"[ESC-Persistent] Worker introuvable : {_PERSISTENT_NEOSR_WORKER}")
+            self._log(tr(
+                f"[ESC-Persistent] Worker introuvable : {_PERSISTENT_NEOSR_WORKER}",
+                f"[ESC-Persistent] Worker not found: {_PERSISTENT_NEOSR_WORKER}",
+            ))
             return False
 
         _env = os.environ.copy()
@@ -1288,7 +1306,7 @@ class PersistentNeoSRSession:
                 creationflags=0x08000000 if sys.platform == "win32" else 0,
             )
         except Exception as e:
-            self._log(f"[ESC-Persistent] Échec lancement : {e}")
+            self._log(tr(f"[ESC-Persistent] Échec lancement : {e}", f"[ESC-Persistent] Launch failed: {e}"))
             return False
         from collections import deque
         self._err_tail = deque(maxlen=40)
@@ -1305,22 +1323,31 @@ class PersistentNeoSRSession:
             })
         except Exception as e:
             _last = [l for l in getattr(self, "_err_tail", []) if l.strip()][-1:]
-            self._log(f"[ESC-Persistent] Erreur init : {e}" + (f" — {_last[0][:200]}" if _last else ""))
+            self._log(tr(
+                f"[ESC-Persistent] Erreur init : {e}",
+                f"[ESC-Persistent] Initialization error: {e}",
+            ) + (f" — {_last[0][:200]}" if _last else ""))
             self.stop()
             return False
 
         if resp.get("status") == "ready":
             self.scale  = resp.get("scale", 1)
             self._ready = True
-            self._log(f"[ESC-Persistent] Prêt — ESC {self.scale}× (modèle chargé une fois)")
+            self._log(tr(
+                f"[ESC-Persistent] Prêt — ESC {self.scale}× (modèle chargé une fois)",
+                f"[ESC-Persistent] Ready — ESC {self.scale}× (model loaded once)",
+            ))
             return True
-        self._log(f"[ESC-Persistent] Init refusé : {resp.get('msg', '?')}")
+        self._log(tr(
+            f"[ESC-Persistent] Init refusé : {resp.get('msg', '?')}",
+            f"[ESC-Persistent] Initialization rejected: {resp.get('msg', '?')}",
+        ))
         self.stop()
         return False
 
     def infer(self, input_path: str, output_path: str) -> Tuple[bool, str]:
         if not self._ready:
-            return False, "Session non prête"
+            return False, tr("Session non prête", "Session is not ready")
         try:
             payload = {"cmd": "infer", "input": input_path, "output": output_path}
             if getattr(self, "save_opts", None):
@@ -1328,7 +1355,7 @@ class PersistentNeoSRSession:
             resp = self._send(payload)
             if resp.get("status") == "ok":
                 return True, "ok"
-            return False, resp.get("msg", "erreur inconnue")
+            return False, resp.get("msg", tr("erreur inconnue", "unknown error"))
         except Exception as e:
             self._ready = False
             return False, str(e)
@@ -1425,7 +1452,7 @@ def _cf_try(sr, lq, log, **kw):
         return color_fix_image(sr, lq, **kw)
     except Exception as e:
         if log:
-            log(f"⚠ Color Fix échoué ({e}) — sortie sans correction")
+            log(tr(f"⚠ Color Fix échoué ({e}) — sortie sans correction", f"⚠ Color Fix failed ({e}) — output left uncorrected"))
         return sr
 
 
@@ -1437,7 +1464,7 @@ def load_color_fix_ref(path, log=None):
         return None
     if not os.path.isfile(path):
         if log:
-            log(f"Color Fix ref : fichier introuvable ({path}) — LQ utilisé")
+            log(tr(f"Color Fix ref : fichier introuvable ({path}) — LQ utilisé", f"Color Fix reference: file not found ({path}) — using LQ"))
         return None
     key = (os.path.abspath(path), os.path.getmtime(path))
     if key in _REF_CACHE:
@@ -1446,7 +1473,7 @@ def load_color_fix_ref(path, log=None):
         ref = _read_float01(path)
     except Exception as e:
         if log:
-            log(f"Color Fix ref : impossible de charger ({e}) — LQ utilisé")
+            log(tr(f"Color Fix ref : impossible de charger ({e}) — LQ utilisé", f"Color Fix reference: could not load ({e}) — using LQ"))
         return None
     _REF_CACHE.clear(); _REF_CACHE[key] = ref   # one reference per batch
     return ref
@@ -1476,7 +1503,7 @@ def _apply_color_fix_file(output_path, input_path, color_fix, color_fix_wavelets
                               ref_pil=load_color_fix_ref(color_fix_ref, log))
         _save_output(_sr, output_path, out_format, bit_depth, quality)
     except Exception as _e:
-        log(f"Color Fix : erreur ({_e})")
+        log(tr(f"Color Fix : erreur ({_e})", f"Color Fix: error ({_e})"))
 
 
 def _frozen_route_infer(model_path, input_path, output_path, log, progress_callback,
@@ -1534,10 +1561,10 @@ def _frozen_route_infer(model_path, input_path, output_path, log, progress_callb
         return _res
 
     # traiNNer failed — for non-safetensors (e.g. ESC .pth) try neosr venv fallback
-    _stopped = isinstance(_res[1], str) and ("Arrêt" in _res[1] or "arrêt" in _res[1])
+    _stopped = isinstance(_res[1], str) and ("arrêt" in _res[1].lower() or _res[1] == "Stop requested by the user.")
     if (not _stopped and not model_path.lower().endswith(".safetensors")
             and os.path.exists(_NEOSR_VENV_PY)):
-        log("Échec venv traiNNer → tentative venv neosr...")
+        log(tr("Échec venv traiNNer → tentative venv neosr...", "traiNNer venv failed → trying the NeoSR venv..."))
         _r2 = _neosr()
         if _r2[0]:
             _FROZEN_ROUTE_CACHE[_key] = "neosr";  return _r2
@@ -1568,10 +1595,13 @@ def ensure_custom_archs(log=None) -> None:
             try:
                 os.replace(stray, stray + ".usrs_disabled")
                 if log:
-                    log(f"[ARCH] {fname} retiré de neosr (arch traiNNer-redux) → {fname}.usrs_disabled")
+                    log(tr(
+                        f"[ARCH] {fname} retiré de neosr (arch traiNNer-redux) → {fname}.usrs_disabled",
+                        f"[ARCH] {fname} removed from NeoSR (traiNNer-redux architecture) → {fname}.usrs_disabled",
+                    ))
             except Exception as _e:
                 if log:
-                    log(f"[ARCH] {fname} : désactivation dans neosr impossible : {_e}")
+                    log(tr(f"[ARCH] {fname} : désactivation dans neosr impossible : {_e}", f"[ARCH] {fname}: could not disable in NeoSR: {_e}"))
     targets = [
         os.path.join(base, "traiNNer-redux", "traiNNer", "archs"),
     ]
@@ -1593,10 +1623,13 @@ def ensure_custom_archs(log=None) -> None:
                     import shutil
                     shutil.copy2(src, dst)
                     if log:
-                        log(f"[ARCH] {fname} injecté dans {os.path.basename(os.path.dirname(archs_dir))}")
+                        log(tr(
+                            f"[ARCH] {fname} injecté dans {os.path.basename(os.path.dirname(archs_dir))}",
+                            f"[ARCH] {fname} injected into {os.path.basename(os.path.dirname(archs_dir))}",
+                        ))
             except Exception as _e:
                 if log:
-                    log(f"[ARCH] Échec injection {fname} : {_e}")
+                    log(tr(f"[ARCH] Échec injection {fname} : {_e}", f"[ARCH] Could not inject {fname}: {_e}"))
 
     # NeoSR-only custom archs (aethernet) — neosr archs/ only, not traiNNer-redux.
     if os.path.isdir(_CUSTOM_NEOSR_ARCHS_DIR):
@@ -1616,10 +1649,10 @@ def ensure_custom_archs(log=None) -> None:
                         import shutil
                         shutil.copy2(src, dst)
                         if log:
-                            log(f"[ARCH] {fname} injecté dans neosr")
+                            log(tr(f"[ARCH] {fname} injecté dans neosr", f"[ARCH] {fname} injected into NeoSR"))
                 except Exception as _e:
                     if log:
-                        log(f"[ARCH] Échec injection {fname} : {_e}")
+                        log(tr(f"[ARCH] Échec injection {fname} : {_e}", f"[ARCH] Could not inject {fname}: {_e}"))
 
     # Small targeted patches to upstream engine files (bugs in files the official
     # engine ships, not whole custom files) — distinct from the whole-file injection
@@ -1629,7 +1662,7 @@ def ensure_custom_archs(log=None) -> None:
         apply_all_known_engines(base, log)
     except Exception as _e:
         if log:
-            log(f"[PATCH] Échec application des patchs moteur : {_e}")
+            log(tr(f"[PATCH] Échec application des patchs moteur : {_e}", f"[PATCH] Could not apply engine patches: {_e}"))
 
 # Archs qui appellent net_opt() au niveau module → subprocess neosr_general_runner obligatoire
 # _NEOSR_GENERAL_ARCHS now defined earlier (includes aethernet)
@@ -1747,10 +1780,16 @@ class PersistentBatchSession:
         import json
 
         if not os.path.isfile(self._venv_py):
-            self._log(f"[PersistentBatch] venv Python introuvable : {self._venv_py}")
+            self._log(tr(
+                f"[PersistentBatch] venv Python introuvable : {self._venv_py}",
+                f"[PersistentBatch] Python venv not found: {self._venv_py}",
+            ))
             return False
         if not os.path.isfile(_PERSISTENT_WORKER):
-            self._log(f"[PersistentBatch] Worker introuvable : {_PERSISTENT_WORKER}")
+            self._log(tr(
+                f"[PersistentBatch] Worker introuvable : {_PERSISTENT_WORKER}",
+                f"[PersistentBatch] Worker not found: {_PERSISTENT_WORKER}",
+            ))
             return False
 
         _env = os.environ.copy()
@@ -1767,7 +1806,7 @@ class PersistentBatchSession:
                 creationflags=0x08000000 if sys.platform == "win32" else 0,
             )
         except Exception as e:
-            self._log(f"[PersistentBatch] Échec lancement : {e}")
+            self._log(tr(f"[PersistentBatch] Échec lancement : {e}", f"[PersistentBatch] Launch failed: {e}"))
             return False
         from collections import deque
         self._err_tail = deque(maxlen=40)
@@ -1785,7 +1824,10 @@ class PersistentBatchSession:
             })
         except Exception as e:
             _last = [l for l in getattr(self, "_err_tail", []) if l.strip()][-1:]
-            self._log(f"[PersistentBatch] Erreur init : {e}" + (f" — {_last[0][:200]}" if _last else ""))
+            self._log(tr(
+                f"[PersistentBatch] Erreur init : {e}",
+                f"[PersistentBatch] Initialization error: {e}",
+            ) + (f" — {_last[0][:200]}" if _last else ""))
             self.stop()
             return False
 
@@ -1793,10 +1835,16 @@ class PersistentBatchSession:
             self.arch  = resp.get("arch",  "unknown")
             self.scale = resp.get("scale", 2)
             self._ready = True
-            self._log(f"[PersistentBatch] Prêt — arch={self.arch} scale={self.scale}×")
+            self._log(tr(
+                f"[PersistentBatch] Prêt — arch={self.arch} scale={self.scale}×",
+                f"[PersistentBatch] Ready — arch={self.arch} scale={self.scale}×",
+            ))
             return True
         else:
-            self._log(f"[PersistentBatch] Init refusé : {resp.get('msg', '?')}")
+            self._log(tr(
+                f"[PersistentBatch] Init refusé : {resp.get('msg', '?')}",
+                f"[PersistentBatch] Initialization rejected: {resp.get('msg', '?')}",
+            ))
             self.stop()
             return False
 
@@ -1811,9 +1859,12 @@ class PersistentBatchSession:
         Returns: (ok, msg, extra) where extra may contain dandere stats.
         """
         if not self._ready or self._proc is None:
-            return False, "Session non démarrée", {}
+            return False, tr("Session non démarrée", "Session has not started"), {}
         if self._proc.poll() is not None:
-            return False, f"Worker terminé prématurément (code {self._proc.returncode})", {}
+            return False, tr(
+                f"Worker terminé prématurément (code {self._proc.returncode})",
+                f"Worker exited prematurely (code {self._proc.returncode})",
+            ), {}
         payload: dict = {"cmd": "infer", "input": input_path, "output": output_path}
         if getattr(self, "save_opts", None):
             payload["save"] = self.save_opts
@@ -1824,7 +1875,7 @@ class PersistentBatchSession:
         try:
             resp = self._send(payload)
         except Exception as e:
-            return False, f"Erreur communication worker : {e}", {}
+            return False, tr(f"Erreur communication worker : {e}", f"Worker communication error: {e}"), {}
         ok  = resp.get("status") == "ok"
         msg = resp.get("msg", "")
         extra = {k: resp[k] for k in ("dandere_changed", "dandere_total", "dandere_pct", "note")
@@ -2147,22 +2198,25 @@ def _spanplus_subprocess_infer(
 
     if not os.path.isfile(venv_py):
         return False, (
-            f"traiNNer-redux venv Python introuvable :\n{venv_py}\n"
-            f"Vérifiez que traiNNer-redux est installé dans {os.path.join(_engine_base(), 'traiNNer-redux')}."
+            tr(
+                f"traiNNer-redux venv Python introuvable :\n{venv_py}\n"
+                f"Vérifiez que traiNNer-redux est installé dans {os.path.join(_engine_base(), 'traiNNer-redux')}.",
+                f"traiNNer-redux Python venv not found:\n{venv_py}\nCheck that traiNNer-redux is installed in {os.path.join(_engine_base(), 'traiNNer-redux')}.",
+            )
         )
     if not os.path.isfile(runner):
-        return False, f"Runner d'inférence introuvable : {runner}"
+        return False, tr(f"Runner d'inférence introuvable : {runner}", f"Inference runner not found: {runner}")
 
     # Map known runner output prefixes to approximate progress values
     # Covers both universal_runner and spanplus_runner output lines
     _PROGRESS_MAP = [
         ("[Runner] Device",      0.06),
-        ("[Runner] Chargement",  0.20),
+        (tr("[Runner] Chargement", "[Runner] Loading"), 0.20),
         ("[Runner] spandrel OK", 0.45),
         ("[Runner] SpanPlus",    0.45),
-        ("[Runner] Modele",      0.60),
+        (tr("[Runner] Modele pret", "[Runner] Model ready"), 0.60),
         ("[Runner] Inference",   0.70),
-        ("[Runner] Sauvegarde",  0.92),
+        (tr("[Runner] Sauvegarde", "[Runner] Saving"), 0.92),
     ]
 
     # Pass tile/amp/scale params as argv so universal_runner can use them
@@ -2184,16 +2238,22 @@ def _spanplus_subprocess_infer(
         killed = _run_proc_with_stop(proc, _PROGRESS_MAP, log, progress_callback, stop_event)
         proc.stdout.close()
         if killed:
-            return False, "Arrêt demandé par l'utilisateur."
+            return False, tr("Arrêt demandé par l'utilisateur.", "Stop requested by the user.")
     except Exception as e:
-        return False, f"Erreur lancement du subprocess d'inférence (venv traiNNer) : {e}"
+        return False, tr(
+            f"Erreur lancement du subprocess d'inférence (venv traiNNer) : {e}",
+            f"Could not start the inference subprocess (traiNNer venv): {e}",
+        )
 
     if proc.returncode == 0:
         if progress_callback:
             progress_callback(1.0)
         return True, f"Upscale (subprocess) : {os.path.basename(output_path)}"
-    return False, (f"Échec du chargement/inférence du modèle (code {proc.returncode}) — "
-                   f"architecture probablement non supportée, voir le log ci-dessus.")
+    return False, (tr(
+        f"Échec du chargement/inférence du modèle (code {proc.returncode}) — "
+        f"architecture probablement non supportée, voir le log ci-dessus.",
+        f"Model loading or inference failed (exit code {proc.returncode}) — see the log above for details.",
+    ))
 
 
 # ─── NeoSR subprocess (ESC arch) ─────────────────────────────────
@@ -2219,18 +2279,21 @@ def _neosr_subprocess_infer(
 
     if not os.path.isfile(venv_py):
         return False, (
-            f"neosr venv Python introuvable :\n{venv_py}\n"
-            f"Vérifiez que neosr est installé dans {os.path.join(_engine_base(), 'neosr')}."
+            tr(
+                f"neosr venv Python introuvable :\n{venv_py}\n"
+                f"Vérifiez que neosr est installé dans {os.path.join(_engine_base(), 'neosr')}.",
+                f"NeoSR Python venv not found:\n{venv_py}\nCheck that NeoSR is installed in {os.path.join(_engine_base(), 'neosr')}.",
+            )
         )
     if not os.path.isfile(runner):
-        return False, f"Runner neosr introuvable : {runner}"
+        return False, tr(f"Runner neosr introuvable : {runner}", f"NeoSR runner not found: {runner}")
 
     _PROGRESS_MAP = [
         ("[NeoSR] Device",    0.06),
         ("[NeoSR] ESC params", 0.20),
-        ("[NeoSR] ESC chargé", 0.50),
-        ("[NeoSR] Inférence",  0.70),
-        ("[NeoSR] Sauvegarde", 0.92),
+        (tr("[NeoSR] ESC chargé", "[NeoSR] ESC loaded"), 0.50),
+        (tr("[NeoSR] Inférence", "[NeoSR] Inference"), 0.70),
+        (tr("[NeoSR] Sauvegarde", "[NeoSR] Saving"), 0.92),
     ]
 
     # neosr_runner.py accepts exactly 3 positional args (model, input, output) — no amp flag
@@ -2249,15 +2312,15 @@ def _neosr_subprocess_infer(
         killed = _run_proc_with_stop(proc, _PROGRESS_MAP, log, progress_callback, stop_event)
         proc.stdout.close()
         if killed:
-            return False, "Arrêt demandé par l'utilisateur."
+            return False, tr("Arrêt demandé par l'utilisateur.", "Stop requested by the user.")
     except Exception as e:
-        return False, f"Erreur lancement subprocess neosr : {e}"
+        return False, tr(f"Erreur lancement subprocess neosr : {e}", f"Could not start the NeoSR subprocess: {e}")
 
     if proc.returncode == 0:
         if progress_callback:
             progress_callback(1.0)
         return True, f"ESC (neosr subprocess) : {os.path.basename(output_path)}"
-    return False, f"Subprocess neosr ESC a échoué (code {proc.returncode})"
+    return False, tr(f"Subprocess neosr ESC a échoué (code {proc.returncode})", f"NeoSR ESC subprocess failed (exit code {proc.returncode})")
 
 
 # ─── NeoSR general subprocess (ninasr, lmlt, eimn, drct, …) ─────
@@ -2287,18 +2350,21 @@ def _neosr_general_subprocess_infer(
 
     if not os.path.isfile(venv_py):
         return False, (
-            f"neosr venv Python introuvable :\n{venv_py}\n"
-            f"Vérifiez que neosr est installé dans {os.path.join(_engine_base(), 'neosr')}."
+            tr(
+                f"neosr venv Python introuvable :\n{venv_py}\n"
+                f"Vérifiez que neosr est installé dans {os.path.join(_engine_base(), 'neosr')}.",
+                f"NeoSR Python venv not found:\n{venv_py}\nCheck that NeoSR is installed in {os.path.join(_engine_base(), 'neosr')}.",
+            )
         )
     if not os.path.isfile(runner):
-        return False, f"neosr_general_runner introuvable : {runner}"
+        return False, tr(f"neosr_general_runner introuvable : {runner}", f"neosr_general_runner not found: {runner}")
 
     _PROGRESS_MAP = [
         ("[NeoSR] Device",     0.06),
-        ("[NeoSR] Arch",       0.20),
-        ("[NeoSR] Modele",     0.45),
+        (tr("[NeoSR] Arch détectée", "[NeoSR] Detected architecture"), 0.20),
+        (tr("[NeoSR] Modèle chargé", "[NeoSR] Model loaded"), 0.45),
         ("[NeoSR] Inference",  0.70),
-        ("[NeoSR] Sauvegarde", 0.92),
+        (tr("[NeoSR] Sauvegardé", "[NeoSR] Saved"), 0.92),
     ]
 
     cmd = [venv_py, runner, model_path, input_path, output_path, str(max(0, scale_hint))]
@@ -2316,15 +2382,18 @@ def _neosr_general_subprocess_infer(
         killed = _run_proc_with_stop(proc, _PROGRESS_MAP, log, progress_callback, stop_event)
         proc.stdout.close()
         if killed:
-            return False, "Arrêt demandé par l'utilisateur."
+            return False, tr("Arrêt demandé par l'utilisateur.", "Stop requested by the user.")
     except Exception as e:
-        return False, f"Erreur lancement subprocess neosr general : {e}"
+        return False, tr(f"Erreur lancement subprocess neosr general : {e}", f"Could not start the general NeoSR subprocess: {e}")
 
     if proc.returncode == 0:
         if progress_callback:
             progress_callback(1.0)
         return True, f"neosr general ({os.path.basename(output_path)})"
-    return False, f"Subprocess neosr general a echoue (code {proc.returncode})"
+    return False, tr(
+        f"Subprocess neosr general a echoue (code {proc.returncode})",
+        f"General NeoSR subprocess failed (exit code {proc.returncode})",
+    )
 
 
 # ─── Main upscale function ───────────────────────────────────────
@@ -2369,9 +2438,9 @@ def upscale_image(
         (success: bool, message: str)
     """
     if not os.path.isfile(model_path):
-        return False, f"Modèle introuvable : {model_path}"
+        return False, tr(f"Modèle introuvable : {model_path}", f"Model not found: {model_path}")
     if not os.path.isfile(input_path):
-        return False, f"Image introuvable : {input_path}"
+        return False, tr(f"Image introuvable : {input_path}", f"Image not found: {input_path}")
     global _SAVE_OPTS, _INFER_OPTS
     _SAVE_OPTS = {"format": out_format, "bit_depth": bit_depth, "quality": quality}
     _INFER_OPTS = {"tile": int(tile_size or 0), "tile_pad": int(tile_pad), "amp": bool(use_amp)}
@@ -2387,8 +2456,11 @@ def upscale_image(
     # Warn if user picked a discriminator (net_d) — cannot be used for upscaling
     _base = os.path.basename(model_path).lower()
     if _base.startswith("net_d") or _base.startswith("net_d_"):
-        return False, ("Ce fichier est un discriminateur (net_d) — il ne peut pas servir à l'upscale.\n"
-                       "Utilisez le générateur : net_g_*.safetensors ou net_g_ema_*.safetensors.")
+        return False, (tr(
+            "Ce fichier est un discriminateur (net_d) — il ne peut pas servir à l'upscale.\n"
+            "Utilisez le générateur : net_g_*.safetensors ou net_g_ema_*.safetensors.",
+            "This file is a discriminator (net_d) and cannot upscale images.\nUse the generator: net_g_*.safetensors or net_g_ema_*.safetensors.",
+        ))
 
     # Ensure custom archs (gfisrv2, smosr, spanpp, figsr) are present in engine before inference
     ensure_custom_archs(log)
@@ -2399,9 +2471,12 @@ def upscale_image(
     _peeked_arch = _peek_arch_from_model_path(model_path)
     if _peeked_arch in _SEQUENCE_ARCHS:
         return False, (
-            f"{_peeked_arch} est une architecture vidéo/temporelle — elle attend un clip de "
-            f"plusieurs frames consécutives en entrée, pas une image seule.\n"
-            f"Utilisez le mode Dossier/Batch (une séquence d'images numérotées dans un dossier)."
+            tr(
+                f"{_peeked_arch} est une architecture vidéo/temporelle — elle attend un clip de "
+                f"plusieurs frames consécutives en entrée, pas une image seule.\n"
+                f"Utilisez le mode Dossier/Batch (une séquence d'images numérotées dans un dossier).",
+                f"{_peeked_arch} is a video/temporal architecture that expects several consecutive frames.\nUse Folder/Batch mode with a folder of numbered images.",
+            )
         )
 
     # ── ONNX short-circuit ──
@@ -2428,7 +2503,10 @@ def upscale_image(
         # In frozen portable build: torch not bundled in exe.
         # Route to the correct venv subprocess (no in-process torch needed).
         if getattr(sys, 'frozen', False):
-            log("Mode portable : inference via subprocess venv (torch non dispo en-process)")
+            log(tr(
+                "Mode portable : inference via subprocess venv (torch non dispo en-process)",
+                "Portable mode: running inference in the engine venv (PyTorch unavailable in the app)",
+            ))
             _res = _frozen_route_infer(
                 model_path, input_path, output_path, log, progress_callback,
                 stop_event=stop_event, tile_size=tile_size, tile_pad=tile_pad,
@@ -2441,9 +2519,9 @@ def upscale_image(
                                       color_fix_planes, color_fix_device, out_format, bit_depth, quality, log,
                                       color_fix_ref=color_fix_ref)
             return _res
-        return False, "PyTorch non installé"
+        return False, tr("PyTorch non installé", "PyTorch is not installed")
     if not IMAGING_AVAILABLE:
-        return False, "Pillow/NumPy non installé"
+        return False, tr("Pillow/NumPy non installé", "Pillow/NumPy is not installed")
 
     try:
         device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
@@ -2471,7 +2549,7 @@ def upscale_image(
                                               ref_pil=load_color_fix_ref(color_fix_ref, log))
                     _save_output(_sr_arr, output_path, out_format, bit_depth, quality)
                 except Exception as _cf_e:
-                    log(f"Color Fix subprocess : erreur ({_cf_e})")
+                    log(tr(f"Color Fix subprocess : erreur ({_cf_e})", f"Subprocess Color Fix: error ({_cf_e})"))
             return _ok, _info
 
         # ── Cache check ──
@@ -2505,17 +2583,20 @@ def upscale_image(
             detected_arch = _cached["arch"]
             if scale == 0:
                 scale = _cached["scale"]
-            log(f"[Cache] Modèle réutilisé : {detected_arch}, scale {scale}x")
+            log(tr(f"[Cache] Modèle réutilisé : {detected_arch}, scale {scale}x", f"[Cache] Reusing model: {detected_arch}, scale {scale}x"))
         else:
             # --- Cache miss : chargement complet ---
-            log(f"Chargement du modèle : {os.path.basename(model_path)}")
+            log(tr(f"Chargement du modèle : {os.path.basename(model_path)}", f"Loading model: {os.path.basename(model_path)}"))
 
             if model_path.endswith(".safetensors"):
                 try:
                     from safetensors.torch import load_file
                     state_dict = load_file(model_path, device="cpu")
                 except ImportError:
-                    return False, "Module safetensors requis : pip install safetensors"
+                    return False, tr(
+                        "Module safetensors requis : pip install safetensors",
+                        "The safetensors module is required: pip install safetensors",
+                    )
             else:
                 checkpoint = torch.load(model_path, map_location="cpu", weights_only=False)
                 state_dict = extract_weights(checkpoint)
@@ -2531,8 +2612,11 @@ def upscale_image(
             _hint = _known_scale
             if not _hint and detected_arch == "msdan":
                 _hint = scale  # MSDAN's scale cannot be read from its weights
-            log(f"Architecture détectée : {detected_arch or 'inconnue'}, scale : "
-                f"{scale}x{'' if _known_scale else ' (non détecté)'}")
+            log(tr(
+                f"Architecture détectée : {detected_arch or 'inconnue'}, scale : "
+                f"{scale}x{'' if _known_scale else ' (non détecté)'}",
+                f"Detected architecture: {detected_arch or 'unknown'}, scale: {scale}x{'' if _known_scale else ' (not detected)'}",
+            ))
 
             def _store_subprocess(stype: str) -> None:
                 _MODEL_CACHE[_cache_key] = {
@@ -2548,8 +2632,11 @@ def upscale_image(
             # par le pipeline tile_inference. Tentative via spandrel subprocess ;
             # si spandrel ne les supporte pas, l'erreur sera claire.
             if detected_arch in _DIFFUSION_ARCHS:
-                log(f"⚠ {detected_arch.upper()} détecté — modèle diffusion SR. "
-                    f"Tentative via spandrel subprocess (traiNNer venv)...")
+                log(tr(
+                    f"⚠ {detected_arch.upper()} détecté — modèle diffusion SR. "
+                    f"Tentative via spandrel subprocess (traiNNer venv)...",
+                    f"⚠ {detected_arch.upper()} detected — diffusion SR model. Trying spandrel in the traiNNer subprocess...",
+                ))
                 _store_subprocess("trainner")
                 return _post_colorfix(_spanplus_subprocess_infer(
                     model_path, input_path, output_path, log, progress_callback,
@@ -2561,8 +2648,11 @@ def upscale_image(
             # Inférence image par image non supportée nativement — spandrel subprocess.
             # Un mode vidéo dédié sera ajouté en v2.6.0.
             if detected_arch in _VIDEO_ARCHS:
-                log(f"⚠ {detected_arch.upper()} détecté — modèle Video SR (multi-frames). "
-                    f"Inférence frame unique via spandrel subprocess...")
+                log(tr(
+                    f"⚠ {detected_arch.upper()} détecté — modèle Video SR (multi-frames). "
+                    f"Inférence frame unique via spandrel subprocess...",
+                    f"⚠ {detected_arch.upper()} detected — video SR model (multiple frames). Using spandrel in a subprocess for single-frame inference...",
+                ))
                 _store_subprocess("trainner")
                 return _post_colorfix(_spanplus_subprocess_infer(
                     model_path, input_path, output_path, log, progress_callback,
@@ -2574,7 +2664,10 @@ def upscale_image(
             # le runner traiNNer — même chemin qu'en mode portable, une seule implémentation.
             if detected_arch in ("heart", "nerve", "pulse", "wiresr", "fdat_rd", "dat_iln", "wsr", "dual",
                                  "spanf3"):
-                log(f"{detected_arch.upper()} détecté → subprocess traiNNer (arch_infer)...")
+                log(tr(
+                    f"{detected_arch.upper()} détecté → subprocess traiNNer (arch_infer)...",
+                    f"{detected_arch.upper()} detected → traiNNer subprocess (arch_infer)...",
+                ))
                 _store_subprocess("trainner")
                 return _post_colorfix(_spanplus_subprocess_infer(
                     model_path, input_path, output_path, log, progress_callback,
@@ -2584,7 +2677,7 @@ def upscale_image(
 
             # ESC : net_opt() au niveau module, subprocess neosr venv obligatoire
             if detected_arch == "esc":
-                log("ESC détecté → subprocess neosr venv...")
+                log(tr("ESC détecté → subprocess neosr venv...", "ESC detected → NeoSR venv subprocess..."))
                 _store_subprocess("esc")
                 return _post_colorfix(_neosr_subprocess_infer(
                     model_path, input_path, output_path, log, progress_callback,
@@ -2593,7 +2686,7 @@ def upscale_image(
 
             # ninasr/lmlt/eimn/drct : net_opt() au niveau module → neosr_general_runner
             if detected_arch in _NEOSR_GENERAL_ARCHS:
-                log(f"{detected_arch} → subprocess neosr général...")
+                log(tr(f"{detected_arch} → subprocess neosr général...", f"{detected_arch} → general NeoSR subprocess..."))
                 _store_subprocess("neosr_general")
                 return _post_colorfix(_neosr_general_subprocess_infer(
                     model_path, input_path, output_path, log, progress_callback,
@@ -2601,7 +2694,10 @@ def upscale_image(
                 ))
 
             if detected_arch in _TRAINNER_SUBPROCESS_ARCHS:
-                log(f"{detected_arch} → subprocess traiNNer-redux venv (kernel CUDA requis)...")
+                log(tr(
+                    f"{detected_arch} → subprocess traiNNer-redux venv (kernel CUDA requis)...",
+                    f"{detected_arch} → traiNNer-redux venv subprocess (CUDA kernel required)...",
+                ))
                 _store_subprocess("trainner")
                 return _post_colorfix(_spanplus_subprocess_infer(
                     model_path, input_path, output_path, log, progress_callback,
@@ -2643,7 +2739,7 @@ def upscale_image(
                             w = state_dict.get("first_conv.weight")
                             dim = int(w.shape[0]) if w is not None else 40
                             model = _CATANet(dim=dim, upscale=scale)
-                            log(f"CATANet instancié (dim={dim}, scale={scale}x)")
+                            log(tr(f"CATANet instancié (dim={dim}, scale={scale}x)", f"CATANet initialized (dim={dim}, scale={scale}x)"))
                         finally:
                             _cat_au.net_opt = _saved_net_opt
                 except Exception:
@@ -2663,7 +2759,10 @@ def upscale_image(
                         fc = fc.shape[0] if fc is not None else 48
                         up = "dys" if "upsampler.offset.weight" in state_dict else "conv"
                         model = SpanPlus(feature_channels=fc, upscale=scale, upsampler=up)
-                        log(f"SPANPlus instancié (fc={fc}, scale={scale}x, upsampler={up})")
+                        log(tr(
+                            f"SPANPlus instancié (fc={fc}, scale={scale}x, upsampler={up})",
+                            f"SPANPlus initialized (fc={fc}, scale={scale}x, upsampler={up})",
+                        ))
                     elif detected_arch == "span":
                         from traiNNer.archs.span_arch import SPAN
                         model = SPAN(scale=scale)
@@ -2687,7 +2786,10 @@ def upscale_image(
                                  if k.startswith("body.") and k.endswith(".weight") and state_dict[k].dim() == 4]
                         _c_nc = max(1, len(_c_bw) - 2) if _c_bw else 16
                         model = SRVGGNetCompact(num_feat=_c_nf, num_conv=_c_nc, upscale=scale)
-                        log(f"SRVGGNetCompact instancié (num_feat={_c_nf}, num_conv={_c_nc}, scale={scale}x)")
+                        log(tr(
+                            f"SRVGGNetCompact instancié (num_feat={_c_nf}, num_conv={_c_nc}, scale={scale}x)",
+                            f"SRVGGNetCompact initialized (num_feat={_c_nf}, num_conv={_c_nc}, scale={scale}x)",
+                        ))
                     elif detected_arch == "smosr":
                         from traiNNer.archs.smosr_arch import SMoSR
                         w = state_dict.get("blocks_1.0.body.0.W")
@@ -2701,13 +2803,16 @@ def upscale_image(
                             except Exception:
                                 scale = 4
                         model = SMoSR(scale=max(1, scale), dim=dim, n_mb=n_mb)
-                        log(f"SMoSR instancié (dim={dim}, n_mb={n_mb}, scale={scale}x)")
+                        log(tr(
+                            f"SMoSR instancié (dim={dim}, n_mb={n_mb}, scale={scale}x)",
+                            f"SMoSR initialized (dim={dim}, n_mb={n_mb}, scale={scale}x)",
+                        ))
                     elif detected_arch == "spanf":
                         from traiNNer.archs.spanf_arch import spanf
                         w = state_dict.get("block_1.conv1.eval_conv.weight")
                         fc = int(w.shape[0]) if w is not None else 32
                         model = spanf(feature_channels=fc, scale=max(1, scale))
-                        log(f"SpanF instancié (fc={fc}, scale={scale}x)")
+                        log(tr(f"SpanF instancié (fc={fc}, scale={scale}x)", f"SpanF initialized (fc={fc}, scale={scale}x)"))
                     elif detected_arch in ("spanc", "spanpp"):
                         from traiNNer.archs.spanpp_arch import SpanC
                         meta = state_dict.get("MetaIGConv")
@@ -2743,7 +2848,10 @@ def upscale_image(
                                       ig_kernel_size=_ig_k,
                                       implicit_dim=_implicit_dim,
                                       latent_layers=_latent_layers)
-                        log(f"{'SpanPP' if detected_arch == 'spanpp' else 'SpanC'} instancié (fc={fc}, scales={scale_list}, latent={_latent_layers}, idim={_implicit_dim})")
+                        log(tr(
+                            f"{'SpanPP' if detected_arch == 'spanpp' else 'SpanC'} instancié (fc={fc}, scales={scale_list}, latent={_latent_layers}, idim={_implicit_dim})",
+                            f"{'SpanPP' if detected_arch == 'spanpp' else 'SpanC'} initialized (fc={fc}, scales={scale_list}, latent={_latent_layers}, idim={_implicit_dim})",
+                        ))
                     elif detected_arch == "gfisrv2":
                         from traiNNer.archs.gfisrv2_arch import GFISRV2
                         w = state_dict.get("in_to_dim.weight")
@@ -2757,7 +2865,10 @@ def upscale_image(
                             except Exception:
                                 scale = 4
                         model = GFISRV2(scale=max(1, scale), dim=dim, n_blocks=n_blocks)
-                        log(f"GFISRv2 instancié (dim={dim}, n_blocks={n_blocks}, scale={scale}x)")
+                        log(tr(
+                            f"GFISRv2 instancié (dim={dim}, n_blocks={n_blocks}, scale={scale}x)",
+                            f"GFISRv2 initialized (dim={dim}, n_blocks={n_blocks}, scale={scale}x)",
+                        ))
                 except ImportError:
                     pass
 
@@ -2765,14 +2876,17 @@ def upscale_image(
                 # Fallback 1: TorchScript
                 try:
                     model = torch.jit.load(model_path, map_location=device)
-                    log("Modèle chargé comme TorchScript")
+                    log(tr("Modèle chargé comme TorchScript", "Model loaded as TorchScript"))
                 except Exception:
                     pass
 
             if model is None:
                 # Fallback 2: universal subprocess (spandrel in traiNNer venv)
                 _store_subprocess("trainner")
-                log(f"Tentative via subprocess traiNNer-redux venv ({detected_arch or 'arch inconnue'})...")
+                log(tr(
+                    f"Tentative via subprocess traiNNer-redux venv ({detected_arch or 'arch inconnue'})...",
+                    f"Trying the traiNNer-redux venv subprocess ({detected_arch or 'unknown architecture'})...",
+                ))
                 return _post_colorfix(_spanplus_subprocess_infer(
                     model_path, input_path, output_path, log, progress_callback,
                     stop_event=stop_event,
@@ -2789,7 +2903,10 @@ def upscale_image(
                 # → fallback subprocess traiNNer venv (compilé pour sm_61)
                 _err_str = str(_cuda_err)
                 if "no kernel image" in _err_str or "cudaErrorNoKernelImageForDevice" in _err_str or "AcceleratorError" in _err_str:
-                    log(f"GPU incompatible pour {detected_arch or 'arch'} (Pascal/Maxwell) → subprocess traiNNer")
+                    log(tr(
+                        f"GPU incompatible pour {detected_arch or 'arch'} (Pascal/Maxwell) → subprocess traiNNer",
+                        f"GPU incompatible with {detected_arch or 'architecture'} (Pascal/Maxwell) → traiNNer subprocess",
+                    ))
                     _store_subprocess("trainner")
                     return _post_colorfix(_spanplus_subprocess_infer(
                         model_path, input_path, output_path, log, progress_callback,
@@ -2797,7 +2914,7 @@ def upscale_image(
                         tile_size=tile_size, tile_pad=tile_pad, use_amp=use_amp, scale_hint=_hint
                     ))
                 raise  # autre erreur CUDA → propage
-            log("Modèle chargé et prêt")
+            log(tr("Modèle chargé et prêt", "Model loaded and ready"))
 
             # Mise en cache pour les appels suivants
             _MODEL_CACHE[_cache_key] = {
@@ -2808,24 +2925,27 @@ def upscale_image(
             }
 
         # ── Load image ──
-        log(f"Lecture : {os.path.basename(input_path)}")
+        log(tr(f"Lecture : {os.path.basename(input_path)}", f"Reading: {os.path.basename(input_path)}"))
         img = Image.open(input_path).convert("RGB")
         img_np = np.array(img).astype(np.float32) / 255.0
         img_tensor = torch.from_numpy(np.transpose(img_np, (2, 0, 1))).unsqueeze(0).to(device)
 
         # ── Inference ──
-        log(f"Inférence ({img.width}x{img.height} → {img.width*scale}x{img.height*scale})")
+        log(tr(
+            f"Inférence ({img.width}x{img.height} → {img.width*scale}x{img.height*scale})",
+            f"Inference ({img.width}x{img.height} → {img.width * scale}x{img.height * scale})",
+        ))
         
         amp_ctx = torch.amp.autocast("cuda", enabled=(use_amp and device.type == "cuda"))
         
         # Check stop before starting heavy inference
         if stop_event and stop_event.is_set():
-            return False, "Arrêt demandé par l'utilisateur."
+            return False, tr("Arrêt demandé par l'utilisateur.", "Stop requested by the user.")
 
         with torch.no_grad(), amp_ctx:
             try:
                 if tile_size > 0 and (img.width > tile_size or img.height > tile_size):
-                    log(f"Mode tiling : {tile_size}px, padding {tile_pad}px")
+                    log(tr(f"Mode tiling : {tile_size}px, padding {tile_pad}px", f"Tiling: {tile_size}px, padding {tile_pad}px"))
                     output = tile_inference(model, img_tensor, tile_size, tile_pad, scale,
                                             stop_event=stop_event)
                 else:
@@ -2833,7 +2953,7 @@ def upscale_image(
             except Exception as _cuda_e:
                 _esc = str(_cuda_e)
                 if "no kernel image" in _esc or "cudaErrorNoKernelImageForDevice" in _esc:
-                    log("⚠ Kernel CUDA incompatible → fallback CPU (plus lent)")
+                    log(tr("⚠ Kernel CUDA incompatible → fallback CPU (plus lent)", "⚠ Incompatible CUDA kernel → falling back to CPU (slower)"))
                     _model_cpu = model.cpu()
                     _tensor_cpu = img_tensor.cpu()
                     with torch.amp.autocast("cpu", enabled=False):
@@ -2860,7 +2980,7 @@ def upscale_image(
             # ── Chargement image de référence (optionnel) ──
             _ref_pil = load_color_fix_ref(color_fix_ref, log)
             if _ref_pil is not None:
-                log(f"Color Fix ref : {os.path.basename(color_fix_ref)}")
+                log(tr(f"Color Fix ref : {os.path.basename(color_fix_ref)}", f"Color Fix reference: {os.path.basename(color_fix_ref)}"))
 
             _ref_label = f" ref={os.path.basename(color_fix_ref)}" if _ref_pil is not None else ""
             if color_fix == "wavelet":
@@ -2876,8 +2996,11 @@ def upscale_image(
                     f"planes={_planes}{_ref_label}")
 
             if _cf_dev == "trt":
-                log("Color Fix TRT : premier appel → autotuning Triton (~3 s), "
-                    "résultat mis en cache pour les prochaines images.")
+                log(tr(
+                    "Color Fix TRT : premier appel → autotuning Triton (~3 s), "
+                    "résultat mis en cache pour les prochaines images.",
+                    "Color Fix TRT: first call triggers Triton autotuning (~3 s). The result is cached for subsequent images.",
+                ))
 
             output = _cf_try(output, img, log,
                                      method=color_fix,
@@ -2892,25 +3015,31 @@ def upscale_image(
         os.makedirs(os.path.dirname(output_path) or ".", exist_ok=True)
         _save_output(output, output_path, out_format, bit_depth, quality)
 
-        log(f"✅ Sauvegardé : {output_path}")
-        return True, f"Upscale réussi : {os.path.basename(output_path)}"
+        log(tr(f"✅ Sauvegardé : {output_path}", f"✅ Saved: {output_path}"))
+        return True, tr(f"Upscale réussi : {os.path.basename(output_path)}", f"Upscale complete: {os.path.basename(output_path)}")
 
     except RuntimeError as e:
         if "stopped" in str(e):
-            return False, "Arrêt demandé par l'utilisateur."
-        return False, f"Erreur runtime : {e}\n{traceback.format_exc()}"
+            return False, tr("Arrêt demandé par l'utilisateur.", "Stop requested by the user.")
+        return False, tr(f"Erreur runtime : {e}\n{traceback.format_exc()}", f"Runtime error: {e}\n{traceback.format_exc()}")
     except torch.cuda.OutOfMemoryError:
         torch.cuda.empty_cache()
         if tile_size > 0:
             return False, (
-                f"VRAM insuffisante même avec tiling ({tile_size}px).\n"
-                f"Réduisez tile_size ou utilisez le CPU."
+                tr(
+                    f"VRAM insuffisante même avec tiling ({tile_size}px).\n"
+                    f"Réduisez tile_size ou utilisez le CPU.",
+                    f"Not enough VRAM even with tiling ({tile_size}px).\nReduce tile_size or use the CPU.",
+                )
             )
         return False, (
-            "VRAM insuffisante. Activez le tiling (tile_size=256) ou réduisez la taille."
+            tr(
+                "VRAM insuffisante. Activez le tiling (tile_size=256) ou réduisez la taille.",
+                "Not enough VRAM. Enable tiling (tile_size=256) or reduce the input size.",
+            )
         )
     except Exception as e:
-        return False, f"Erreur : {e}\n{traceback.format_exc()}"
+        return False, tr(f"Erreur : {e}\n{traceback.format_exc()}", f"Error: {e}\n{traceback.format_exc()}")
 
 
 # ─── Video/temporal archs (tscunet/temporalspan/temporalspanv2/tfdat) ───────
@@ -3012,7 +3141,13 @@ def _build_sequence_model(detected_arch: str, state_dict: dict, scale: int, log)
         except ImportError:
             import arch_infer
         model, _sc, kw = arch_infer.build("motsr", state_dict)
-        log("MoTSR instancié (" + ", ".join(f"{k}={v}" for k, v in kw.items()) + ") — mode récurrent")
+        log(tr(
+            "MoTSR instancié (",
+            "MoTSR initialized (",
+        ) + ", ".join(f"{k}={v}" for k, v in kw.items()) + tr(
+            ") — mode récurrent",
+            ") — recurrent mode",
+        ))
         return model, 5
 
     if detected_arch == "tscunet":
@@ -3022,7 +3157,10 @@ def _build_sequence_model(detected_arch: str, state_dict: dict, scale: int, log)
         # strict=True internally (see TSCUNet.__init__, state= kwarg).
         model = TSCUNet(state=state_dict)
         clip_size = int(model.clip_size)
-        log(f"TSCUNet instancié depuis le checkpoint (dim={model.dim}, clip_size={clip_size}, scale={model.scale}x)")
+        log(tr(
+            f"TSCUNet instancié depuis le checkpoint (dim={model.dim}, clip_size={clip_size}, scale={model.scale}x)",
+            f"TSCUNet initialized from the checkpoint (dim={model.dim}, clip_size={clip_size}, scale={model.scale}x)",
+        ))
         return model, clip_size
 
     if detected_arch == "temporalspan":
@@ -3046,8 +3184,11 @@ def _build_sequence_model(detected_arch: str, state_dict: dict, scale: int, log)
                 last = e
         else:
             raise last
-        log(f"TemporalSPAN instancié (feature_channels={fc}, history_channels={hc}, "
-            f"num_frames={num_frames}, scale={scale}x)")
+        log(tr(
+            f"TemporalSPAN instancié (feature_channels={fc}, history_channels={hc}, "
+            f"num_frames={num_frames}, scale={scale}x)",
+            f"TemporalSPAN initialized (feature_channels={fc}, history_channels={hc}, num_frames={num_frames}, scale={scale}x)",
+        ))
         return model, num_frames
 
     if detected_arch == "temporalspanv2":
@@ -3062,16 +3203,22 @@ def _build_sequence_model(detected_arch: str, state_dict: dict, scale: int, log)
         # we still read the checkpoint's real count for the log/sanity check.
         n_blocks = len({int(k.split(".")[3]) for k in state_dict if k.startswith("m_layers.0.blocks.")})
         if n_blocks != 6:
-            log(f"⚠ TemporalSPANv2 : {n_blocks} blocs SPAB détectés (attendu 6 — "
+            log(tr(
+                f"⚠ TemporalSPANv2 : {n_blocks} blocs SPAB détectés (attendu 6 — "
                 f"TemporalSPANBlock.forward() est câblé en dur pour 6). Le modèle "
-                f"pourrait ne pas se charger correctement.")
+                f"pourrait ne pas se charger correctement.",
+                f"⚠ TemporalSPANv2: {n_blocks} SPAB blocks detected (expected 6, as hardcoded in TemporalSPANBlock.forward()). The model may fail to load.",
+            ))
         residual = "m_res.weight" in state_dict
         model = temporalspanv2(num_in_ch=3, num_out_ch=3, num_frames=num_frames,
                                 feature_channels=fc, scale=eff_scale,
                                 num_blocks=max(1, n_blocks), residual=residual)
         model.load_state_dict(state_dict, strict=True)
-        log(f"TemporalSPANv2 instancié (feature_channels={fc}, num_frames={num_frames}, "
-            f"num_blocks={n_blocks}, residual={residual}, scale={eff_scale}x)")
+        log(tr(
+            f"TemporalSPANv2 instancié (feature_channels={fc}, num_frames={num_frames}, "
+            f"num_blocks={n_blocks}, residual={residual}, scale={eff_scale}x)",
+            f"TemporalSPANv2 initialized (feature_channels={fc}, num_frames={num_frames}, num_blocks={n_blocks}, residual={residual}, scale={eff_scale}x)",
+        ))
         return model, num_frames
 
     if detected_arch in ("tfdat", "tfdatv2"):
@@ -3084,10 +3231,10 @@ def _build_sequence_model(detected_arch: str, state_dict: dict, scale: int, log)
             import arch_infer
         model, _sc, kw = arch_infer.build(detected_arch, state_dict)
         name = "TFDAT v2" if detected_arch == "tfdatv2" else "TFDAT"
-        log(f"{name} instancié (" + ", ".join(f"{k}={v}" for k, v in kw.items()) + ")")
+        log(tr(f"{name} instancié (", f"{name} initialized (") + ", ".join(f"{k}={v}" for k, v in kw.items()) + ")")
         return model, int(kw["clip_size"])
 
-    raise ValueError(f"Arch séquence inconnue : {detected_arch}")
+    raise ValueError(tr(f"Arch séquence inconnue : {detected_arch}", f"Unknown sequence architecture: {detected_arch}"))
 
 
 def _guided_color_fix_subprocess(sr_np, ref_pil, device="auto"):
@@ -3119,9 +3266,9 @@ def _sequence_subprocess(model_path, input_folder, output_folder, detected_arch,
     import tempfile
     runner = os.path.join(os.path.dirname(__file__), "sequence_runner.py")
     if not os.path.isfile(_TRAINNER_VENV_PY):
-        return 0, 0, [f"Python du venv moteur introuvable : {_TRAINNER_VENV_PY}"]
+        return 0, 0, [tr(f"Python du venv moteur introuvable : {_TRAINNER_VENV_PY}", f"Engine venv Python not found: {_TRAINNER_VENV_PY}")]
     if not os.path.isfile(runner):
-        return 0, 0, [f"Runner séquence introuvable : {runner}"]
+        return 0, 0, [tr(f"Runner séquence introuvable : {runner}", f"Sequence runner not found: {runner}")]
     tmp = tempfile.mkdtemp(prefix="usrs_seq_")
     stop_file = os.path.join(tmp, "stop")
     args_file = os.path.join(tmp, "args.json")
@@ -3132,7 +3279,10 @@ def _sequence_subprocess(model_path, input_folder, output_folder, detected_arch,
                    "color_fix_wavelets": color_fix_wavelets, "color_fix_radius": color_fix_radius,
                    "color_fix_fast": color_fix_fast, "color_fix_strength": color_fix_strength,
                    "color_fix_device": color_fix_device, "out_bit_depth": out_bit_depth}, f)
-    log("Mode portable : pipeline séquence dans le venv moteur (subprocess)")
+    log(tr(
+        "Mode portable : pipeline séquence dans le venv moteur (subprocess)",
+        "Portable mode: running the sequence pipeline in the engine venv (subprocess)",
+    ))
     result = None
     try:
         proc = subprocess.Popen(
@@ -3160,7 +3310,7 @@ def _sequence_subprocess(model_path, input_folder, output_folder, detected_arch,
                         pass
         proc.wait()
     except Exception as e:
-        return 0, 0, [f"Lancement du runner séquence échoué : {e}"]
+        return 0, 0, [tr(f"Lancement du runner séquence échoué : {e}", f"Could not launch the sequence runner: {e}")]
     finally:
         try:
             import shutil
@@ -3168,7 +3318,10 @@ def _sequence_subprocess(model_path, input_folder, output_folder, detected_arch,
         except Exception:
             pass
     if not result:
-        return 0, 0, [f"Le runner séquence s'est arrêté sans résultat (code {proc.returncode})."]
+        return 0, 0, [tr(
+            f"Le runner séquence s'est arrêté sans résultat (code {proc.returncode}).",
+            f"Sequence runner exited without a result (code {proc.returncode}).",
+        )]
     return int(result.get("success", 0)), int(result.get("total", 0)), list(result.get("errors", []))
 
 
@@ -3224,14 +3377,14 @@ def _sequence_video_upscale_folder(
                 progress_callback, stop_event, color_fix, color_fix_wavelets,
                 color_fix_radius, color_fix_fast, color_fix_strength, color_fix_device,
                 out_bit_depth)
-        return 0, 0, ["PyTorch non installé"]
+        return 0, 0, [tr("PyTorch non installé", "PyTorch is not installed")]
     if not IMAGING_AVAILABLE:
-        return 0, 0, ["Pillow/NumPy non installé"]
+        return 0, 0, [tr("Pillow/NumPy non installé", "Pillow/NumPy is not installed")]
     if out_bit_depth == 16 and not PYVIPS_AVAILABLE:
-        return 0, 0, ["Sortie 16-bit demandée mais pyvips n'est pas installé "
-                       "(pip install pyvips pyvips-binary)."]
+        return 0, 0, [tr("Sortie 16-bit demandée mais pyvips n'est pas installé "
+                       "(pip install pyvips pyvips-binary).", "16-bit output requires pyvips (pip install pyvips pyvips-binary).")]
     if not os.path.isdir(input_folder):
-        return 0, 0, [f"Dossier introuvable : {input_folder}"]
+        return 0, 0, [tr(f"Dossier introuvable : {input_folder}", f"Folder not found: {input_folder}")]
 
     exts = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff", ".tif"}
     import re as _re
@@ -3240,8 +3393,11 @@ def _sequence_video_upscale_folder(
     files = sorted((f for f in os.listdir(input_folder)
                     if os.path.splitext(f)[1].lower() in exts), key=_nat_key)
     if len(files) < 2:
-        return 0, 0, [f"{detected_arch} nécessite une séquence de plusieurs frames "
-                       f"(au moins 2 trouvées : {len(files)})."]
+        return 0, 0, [tr(
+            f"{detected_arch} nécessite une séquence de plusieurs frames "
+            f"(au moins 2 trouvées : {len(files)}).",
+            f"{detected_arch} needs a sequence of several frames. At least 2 frames are required, found {len(files)}.",
+        )]
 
     os.makedirs(output_folder, exist_ok=True)
 
@@ -3269,7 +3425,10 @@ def _sequence_video_upscale_folder(
         model, clip_size = _build_sequence_model(detected_arch, state_dict, scale, _cb)
         model = model.to(device).eval()
     except Exception as e:
-        return 0, 0, [f"Chargement du modèle séquence échoué : {e}\n{traceback.format_exc()}"]
+        return 0, 0, [tr(
+            f"Chargement du modèle séquence échoué : {e}\n{traceback.format_exc()}",
+            f"Could not load the sequence model: {e}\n{traceback.format_exc()}",
+        )]
 
     half = clip_size // 2
     n = len(files)
@@ -3284,7 +3443,7 @@ def _sequence_video_upscale_folder(
             arr = _load_sequence_frame(os.path.join(input_folder, f))
             frame_tensors.append(torch.from_numpy(arr).permute(2, 0, 1))
     except Exception as e:
-        return 0, 0, [f"Lecture des frames échouée : {e}"]
+        return 0, 0, [tr(f"Lecture des frames échouée : {e}", f"Could not read the frames: {e}")]
 
     # MoTSR is recurrent: each frame also consumes the two previous RAW (unclamped)
     # SR outputs. Same algorithm as the author's motsr_video.py (verified 0.0 diff):
@@ -3310,7 +3469,10 @@ def _sequence_video_upscale_folder(
             if scene_start[_i] == _i:
                 _end = _i
         _cuts = sum(1 for _i in range(1, n) if scene_start[_i] == _i)
-        _cb(f"MoTSR : {n} frames, {_cuts} coupure(s) de scène détectée(s) (état récurrent réinitialisé)")
+        _cb(tr(
+            f"MoTSR : {n} frames, {_cuts} coupure(s) de scène détectée(s) (état récurrent réinitialisé)",
+            f"MoTSR: {n} frames, {_cuts} scene cut(s) detected (recurrent state reset)",
+        ))
         _state = {"older": None, "previous": None}
         _gpu = {}  # frame index -> device tensor, only the current 5-frame window
 
@@ -3330,14 +3492,14 @@ def _sequence_video_upscale_folder(
             pred = model.forward_step(lr(i - 2), _state["older"], lr(i - 1), _state["previous"],
                                       lr(i), lr(i + 1), lr(i + 2))
         if not torch.isfinite(pred).all():
-            raise RuntimeError("prédiction non finie (NaN/Inf)")
+            raise RuntimeError(tr("prédiction non finie (NaN/Inf)", "Non-finite prediction (NaN/Inf)"))
         _state["older"], _state["previous"] = _state["previous"], pred
         return pred
 
     success = 0
     for i, fname in enumerate(files):
         if _stopped():
-            errors.append("Arrêt demandé par l'utilisateur.")
+            errors.append(tr("Arrêt demandé par l'utilisateur.", "Stop requested by the user."))
             break
         _cb(f"[{i + 1}/{n}] {fname} (clip_size={clip_size})")
         try:
@@ -3380,7 +3542,7 @@ def _sequence_video_upscale_folder(
             success += 1
         except Exception as e:
             errors.append(f"{fname}: {e}")
-            _cb(f"  Erreur : {e}")
+            _cb(tr(f"  Erreur : {e}", f"  Error: {e}"))
 
     return success, n, errors
 
@@ -3437,7 +3599,7 @@ def upscale_folder(
         (success_count, total_count, errors: list[str])
     """
     if not os.path.isdir(input_folder):
-        return 0, 0, [f"Dossier introuvable : {input_folder}"]
+        return 0, 0, [tr(f"Dossier introuvable : {input_folder}", f"Folder not found: {input_folder}")]
 
     # Ensure custom archs present before batch (covers persistent worker too)
     ensure_custom_archs(callback if callable(callback) else None)
@@ -3447,7 +3609,7 @@ def upscale_folder(
                  if os.path.splitext(f)[1].lower() in exts]
 
     if not raw_files:
-        return 0, 0, ["Aucune image trouvée"]
+        return 0, 0, [tr("Aucune image trouvée", "No images found")]
 
     # Natural sort (frame_1 < frame_2 < … < frame_10)
     import re as _re
@@ -3486,7 +3648,7 @@ def upscale_folder(
         )
         if not _session.start():
             _session = None
-            _cb("[PersistentBatch] Démarrage échoué — mode normal utilisé")
+            _cb(tr("[PersistentBatch] Démarrage échoué — mode normal utilisé", "[PersistentBatch] Startup failed — using normal mode"))
 
     # ── Persistent ESC/NeoSR-general session (neosr venv) ─────────────────────
     _esc_session: Optional[PersistentNeoSRSession] = None
@@ -3502,7 +3664,10 @@ def upscale_folder(
         )
         if not _esc_session.start():
             _esc_session = None
-            _cb("[ESC-Persistent] Démarrage échoué — subprocess par image utilisé")
+            _cb(tr(
+                "[ESC-Persistent] Démarrage échoué — subprocess par image utilisé",
+                "[ESC-Persistent] Startup failed — using a subprocess per image",
+            ))
 
     success = 0
     errors  = []
@@ -3525,17 +3690,20 @@ def upscale_folder(
                 precision=temporal_fix_precision,
                 device=temporal_fix_device,
             )
-            _cb(f"[TemporalFix] Activé — fenêtre={temporal_fix_window}, "
+            _cb(tr(
+                f"[TemporalFix] Activé — fenêtre={temporal_fix_window}, "
                 f"intensité={temporal_fix_strength:.2f}, "
-                f"latence={_tf_proc.latency} frames")
+                f"latence={_tf_proc.latency} frames",
+                f"[TemporalFix] Enabled — window={temporal_fix_window}, strength={temporal_fix_strength:.2f}, latency={_tf_proc.latency} frames",
+            ))
         except Exception as _tfe:
-            _cb(f"[TemporalFix] Import échoué ({_tfe}) — désactivé")
+            _cb(tr(f"[TemporalFix] Import échoué ({_tfe}) — désactivé", f"[TemporalFix] Import failed ({_tfe}) — disabled"))
 
     total = len(files)
     try:
         for i, fname in enumerate(files):
             if _stopped():
-                errors.append("Arrêt demandé par l'utilisateur.")
+                errors.append(tr("Arrêt demandé par l'utilisateur.", "Stop requested by the user."))
                 break
 
             in_path = os.path.join(input_folder, fname)
@@ -3563,7 +3731,8 @@ def upscale_folder(
                 diff = dandere_frame_similarity(_prev_lq_arr, _curr_lq_arr)
                 if diff < dandere_full_skip_threshold:
                     # Frame virtually identical → copy previous SR output
-                    _cb(f"  [Dandere2x] Skip (diff={diff:.4f} < {dandere_full_skip_threshold})")
+                    _cb(tr(f"  [Dandere2x] Image ignorée (diff={diff:.4f} < {dandere_full_skip_threshold})",
+                           f"  [Dandere2x] Skip (diff={diff:.4f} < {dandere_full_skip_threshold})"))
                     skipped_dandere += 1
                     if IMAGING_AVAILABLE:
                         _float_to_pil(_prev_sr_arr).save(out_path)
@@ -3576,7 +3745,10 @@ def upscale_folder(
                 # Persistent ESC session (neosr venv — model stays loaded)
                 ok, msg = _esc_session.infer(in_path, out_path)
                 if not ok:
-                    _cb(f"  [ESC-Persistent] Erreur : {msg} — fallback subprocess")
+                    _cb(tr(
+                        f"  [ESC-Persistent] Erreur : {msg} — fallback subprocess",
+                        f"  [ESC-Persistent] Error: {msg} — falling back to a subprocess",
+                    ))
                     ok, msg = upscale_image(
                         model_path, in_path, out_path,
                         scale=scale, tile_size=tile_size, tile_pad=tile_pad,
@@ -3595,8 +3767,11 @@ def upscale_folder(
                 if _extra.get("note"):
                     _cb(f"  {_extra['note']}")
                 if not ok:
-                    _cb(f"  [PersistentBatch] Erreur : {msg.strip().splitlines()[-1] if msg.strip() else msg}"
-                        " — fallback subprocess")
+                    _cb(tr(
+                        f"  [PersistentBatch] Erreur : {msg.strip().splitlines()[-1] if msg.strip() else msg}"
+                        " — fallback subprocess",
+                        f"  [PersistentBatch] Error: {msg.strip().splitlines()[-1] if msg.strip() else msg} — falling back to a subprocess",
+                    ))
                     ok, msg = upscale_image(
                         model_path, in_path, out_path,
                         scale=scale, tile_size=tile_size, tile_pad=tile_pad,
@@ -3639,7 +3814,7 @@ def upscale_folder(
                                 threshold=dandere_threshold,
                             )
                             changed_pct = _diff_mask.mean() * 100
-                            _cb(f"  [Dandere2x] {changed_pct:.1f}% blocs changés")
+                            _cb(tr(f"  [Dandere2x] {changed_pct:.1f}% blocs changés", f"  [Dandere2x] {changed_pct:.1f}% of blocks changed"))
                             _composed = dandere_compose(
                                 _prev_sr_arr, _curr_sr_arr,
                                 _diff_mask,
@@ -3651,7 +3826,7 @@ def upscale_folder(
                         else:
                             _prev_sr_arr = _curr_sr_arr
                     except Exception as _de:
-                        _cb(f"  [Dandere2x] Erreur compositing : {_de}")
+                        _cb(tr(f"  [Dandere2x] Erreur compositing : {_de}", f"  [Dandere2x] Compositing error: {_de}"))
                 elif ok and IMAGING_AVAILABLE:
                     # First frame or no dandere — just cache SR
                     if dandere_mode:
@@ -3671,7 +3846,7 @@ def upscale_folder(
                             _write_path = _tf_pending.pop(0)
                             _float_to_pil(tf_result).save(_write_path)
                     except Exception as _tfe2:
-                        _cb(f"  [TemporalFix] Erreur frame {i}: {_tfe2}")
+                        _cb(tr(f"  [TemporalFix] Erreur frame {i}: {_tfe2}", f"  [TemporalFix] Frame {i} error: {_tfe2}"))
                         _tf_pending.clear()
                         _tf_proc = None  # disable on error
 
@@ -3690,7 +3865,10 @@ def upscale_folder(
 
         # ── Temporal Fix — flush remaining frames ─────────────────────────────
         if _tf_proc is not None and _tf_pending and IMAGING_AVAILABLE:
-            _cb(f"[TemporalFix] Flush des {len(_tf_pending)} dernières frames…")
+            _cb(tr(
+                f"[TemporalFix] Flush des {len(_tf_pending)} dernières frames…",
+                f"[TemporalFix] Flushing the last {len(_tf_pending)} frames…",
+            ))
             try:
                 for tf_result in _tf_proc.flush():
                     if not _tf_pending:
@@ -3698,9 +3876,12 @@ def upscale_folder(
                     _write_path = _tf_pending.pop(0)
                     _float_to_pil(tf_result).save(_write_path)
             except Exception as _tff:
-                _cb(f"[TemporalFix] Erreur flush : {_tff}")
+                _cb(tr(f"[TemporalFix] Erreur flush : {_tff}", f"[TemporalFix] Flush error: {_tff}"))
 
     if skipped_dandere > 0:
-        _cb(f"[Dandere2x] {skipped_dandere}/{total} frames sautées (identiques)")
+        _cb(tr(
+            f"[Dandere2x] {skipped_dandere}/{total} frames sautées (identiques)",
+            f"[Dandere2x] Skipped {skipped_dandere}/{total} frames (identical)",
+        ))
 
     return success, total, errors

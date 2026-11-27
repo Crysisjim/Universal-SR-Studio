@@ -16,6 +16,8 @@ import tempfile
 
 import yaml
 
+from src.core.translations import script_tr as tr
+
 # community network_g.type (lower case) -> candidate app arch names, best first.
 # The first candidate present in the engine's arch list wins.
 _ARCH_CANDIDATES = {
@@ -99,7 +101,7 @@ def _map_arch(net_g: dict, engine: str):
     for c in cands:
         if c in archs:
             return c, ("" if c == tl else f"{t} → {c}")
-    return None, f"architecture « {t} » sans équivalent dans ce moteur"
+    return None, tr(f"architecture « {t} » sans équivalent dans ce moteur", f"Architecture “{t}” has no equivalent in this engine.")
 
 
 def import_yaml_config(config_path: str) -> dict:
@@ -132,7 +134,10 @@ def import_yaml_config(config_path: str) -> dict:
     def _first(v, label):
         if isinstance(v, (list, tuple)):
             if len(v) > 1:
-                warnings.append(f"{label} : {len(v)} dossiers, seul le premier est importé ({v[0]})")
+                warnings.append(tr(
+                    f"{label} : {len(v)} dossiers, seul le premier est importé ({v[0]})",
+                    f"{label}: {len(v)} folders found. Imported the first one ({v[0]}).",
+                ))
             return v[0] if v else ""
         return v
     for ds_key in ("train", "val"):
@@ -166,10 +171,16 @@ def import_yaml_config(config_path: str) -> dict:
     if arch:
         flat["arch"] = arch
         if note:
-            warnings.append(f"Architecture : {note} (paramètres réseau à vérifier dans Configuration)")
+            warnings.append(tr(
+                f"Architecture : {note} (paramètres réseau à vérifier dans Configuration)",
+                f"Architecture: {note} (check network settings in Configuration)",
+            ))
     else:
         flat.pop("arch", None)
-        warnings.append(f"Architecture : {note} — l'architecture actuelle du formulaire est conservée")
+        warnings.append(tr(
+            f"Architecture : {note} — l'architecture actuelle du formulaire est conservée",
+            f"Architecture: {note} — keeping the architecture already selected in the form",
+        ))
 
     # B34: crop size. lq_size / patch_size are LR; gt_size is HR (÷ scale)
     try:
@@ -197,7 +208,10 @@ def import_yaml_config(config_path: str) -> dict:
                      ("pretrain_model_d2", "Pretrain D2")):
         v = str(flat.get(k) or "").strip()
         if v and not os.path.exists(v):
-            warnings.append(f"{label} introuvable sur ce PC : {v} — à corriger dans Configuration")
+            warnings.append(tr(
+                f"{label} introuvable sur ce PC : {v} — à corriger dans Configuration",
+                f"{label} not found on this PC: {v} — update it in Configuration",
+            ))
 
     flat["_imported_from"] = os.path.basename(config_path)
     flat["_format"] = detect_config_format(config_path)

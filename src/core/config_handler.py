@@ -4,6 +4,8 @@ import os
 import sys
 import ast
 
+from src.core.translations import script_tr as tr
+
 try:
     import tomllib
 except ImportError:
@@ -320,7 +322,7 @@ class ConfigHandler:
                 flat["deg_phase2_ramp"] = str(data.get("deg_phase2_ramp", 15000))
             return True, flat
         except Exception as e:
-            return False, f"Erreur de lecture : {e}"
+            return False, tr(f"Erreur de lecture : {e}", f"Read error: {e}")
 
     def _flatten_config(self, cfg):
         # --- FIX IMPORTANT: safe_num DOIT être défini ICI ---
@@ -962,7 +964,7 @@ class ConfigHandler:
             else:
                 return self._generate_neosr_toml(data, save_path)
         except Exception as e:
-            return False, f"Erreur génération : {e}"
+            return False, tr(f"Erreur génération : {e}", f"Could not generate config: {e}")
 
     def _gen_redux(self, data, save_path, _return_cfg=False):
         """Génération complète pour TraiNNer-Redux (.yml).
@@ -1325,9 +1327,10 @@ class ConfigHandler:
             _roots = (list(train_ds.get("dataroot_gt", [])) + list(train_ds.get("dataroot_lq", []))
                       + list(val_ds.get("dataroot_gt", [])) + list(val_ds.get("dataroot_lq", [])))
             if any(_is_lmdb(x) for x in _roots):
-                return False, ("LMDB : traiNNer-redux ne sait pas lire les bases LMDB (lecture cassée dans "
-                               "le moteur). Utilisez NeoSR (mode paired, GT + LQ en .lmdb) ou un dossier "
-                               "d'images. / traiNNer-redux cannot read LMDB databases: use NeoSR or an image folder.")
+                return False, (tr(
+                    "LMDB : traiNNer-redux ne sait pas lire les bases LMDB (lecture cassée dans le moteur). Utilisez NeoSR (mode paired, GT + LQ en .lmdb) ou un dossier d'images.",
+                    "LMDB: traiNNer-redux cannot read LMDB databases. Use NeoSR (paired mode, GT and LQ as .lmdb) or an image folder.",
+                ))
             if is_sequence:
                 # Validation also uses PairedVideoDataset (needs GT for periodic metrics).
                 # No gt_size here: val runs on full images, no cropping (same as pairedimagedataset).
@@ -1345,9 +1348,12 @@ class ConfigHandler:
                     _cs = val_ds["clip_size"]
                     if _scenes and max(_scenes.values()) < _cs:
                         return False, (
-                            f"Validation séquence : la plus longue scène du dossier Val LQ fait "
-                            f"{max(_scenes.values())} frames, il en faut au moins clip_size = {_cs} "
-                            f"(frames nommées <scène>_<numéro>.png). Ajoutez des frames ou baissez clip_size.")
+                            tr(
+                                f"Validation séquence : la plus longue scène du dossier Val LQ fait "
+                                f"{max(_scenes.values())} frames, il en faut au moins clip_size = {_cs} "
+                                f"(frames nommées <scène>_<numéro>.png). Ajoutez des frames ou baissez clip_size.",
+                                f"Sequence validation: the longest scene in Val LQ has {max(_scenes.values())} frames, but clip_size = {_cs} requires more. Add frames named <scene>_<number>.png or reduce clip_size.",
+                            ))
             config["datasets"] = {
                 "train": train_ds,
                 "val": val_ds,
@@ -1692,12 +1698,15 @@ class ConfigHandler:
             if safe_bool("loss_aesop", False):
                 _ae = (data.get("aesop_ae_path") or "").strip().replace("\\", "/")
                 if not _ae:
-                    return False, ("AESOP : renseigner le checkpoint de l'autoencodeur (.safetensors) "
-                                   "à côté de la loss, ou décocher AESOP. / AESOP: set the autoencoder "
-                                   "checkpoint (.safetensors) next to the loss, or untick AESOP.")
+                    return False, (tr(
+                        "AESOP : renseigner le checkpoint de l'autoencodeur (.safetensors) à côté de la loss, ou décocher AESOP.",
+                        "AESOP: select the autoencoder checkpoint (.safetensors) next to the loss, or uncheck AESOP.",
+                    ))
                 if not _ae.lower().endswith(".safetensors"):
-                    return False, ("AESOP : le moteur ne charge que des .safetensors pour l'autoencodeur. / "
-                                   "AESOP: the engine only loads a .safetensors autoencoder.")
+                    return False, (tr(
+                        "AESOP : le moteur ne charge que des .safetensors pour l'autoencodeur.",
+                        "AESOP: the engine only loads .safetensors autoencoders.",
+                    ))
                 _dec = {k: v for k, v in (config.get("network_g") or {}).items() if k != "scale"}
                 losses.append({"type": "aesoploss",
                                "loss_weight": safe_num("weight_loss_aesop", 1.0, float),
@@ -1913,9 +1922,9 @@ class ConfigHandler:
                 final_text = plain
             with open(save_path, "w", encoding="utf-8") as f:
                 f.write(final_text)
-            return True, f"Fichier Redux généré : {os.path.basename(save_path)}"
+            return True, tr(f"Fichier Redux généré : {os.path.basename(save_path)}", f"Redux config created: {os.path.basename(save_path)}")
         except Exception as e:
-            return False, f"Erreur Redux : {e}"
+            return False, tr(f"Erreur Redux : {e}", f"Redux error: {e}")
 
     def _generate_neosr_toml(self, data, path):
         def safe_num(k, d, t):
@@ -2244,8 +2253,10 @@ class ConfigHandler:
         if safe_bool("loss_wavelet", False):
             # NeoSR stops at start-up with "Wavelet-Guided requires GAN"
             if not safe_bool("use_gan", False):
-                raise ValueError("Wavelet Guided (NeoSR) nécessite le GAN : activez le GAN "
-                                 "ou décochez Wavelet Guided. / Wavelet Guided (NeoSR) requires the GAN.")
+                raise ValueError(tr(
+                    "Wavelet Guided (NeoSR) nécessite le GAN : activez le GAN ou décochez Wavelet Guided.",
+                    "Wavelet Guided (NeoSR) requires GAN training. Enable GAN or uncheck Wavelet Guided.",
+                ))
             config["train"]["wavelet_guided"] = True
             config["train"]["wavelet_init"] = safe_num("wavelet_init", 10000, int)
             config["train"]["wavelet_opt"] = {"type": "WaveletLoss", "loss_weight": safe_num("weight_loss_wavelet", 1.0, float)}
@@ -2339,6 +2350,6 @@ class ConfigHandler:
                 final_text = plain
             with open(path, "w", encoding="utf-8") as f:
                 f.write(final_text)
-            return True, f"Fichier NeoSR généré : {os.path.basename(path)}"
+            return True, tr(f"Fichier NeoSR généré : {os.path.basename(path)}", f"NeoSR config created: {os.path.basename(path)}")
         except Exception as e:
-            return False, f"Erreur écriture : {e}"
+            return False, tr(f"Erreur écriture : {e}", f"Write error: {e}")

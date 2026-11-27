@@ -15,6 +15,11 @@ import math
 import re
 import traceback
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 if hasattr(sys.stderr, "reconfigure"):
@@ -66,7 +71,7 @@ try:
     import numpy as np
     from PIL import Image
 except ImportError as e:
-    print(f"[NeoSR] ERREUR import: {e}", flush=True)
+    print(tr(f"[NeoSR] ERREUR import: {e}", f"[NeoSR] Import error: {e}"), flush=True)
     sys.exit(1)
 
 
@@ -172,13 +177,16 @@ def run(model_path: str, input_path: str, output_path: str) -> None:
     )
     model.load_state_dict(state_dict, strict=True)
     model = model.to(device).eval()
-    print(f"[NeoSR] ESC chargé.", flush=True)
+    print(tr(f"[NeoSR] ESC chargé.", f"[NeoSR] ESC loaded."), flush=True)
 
     # Inference
     img = Image.open(input_path).convert("RGB")
     out_w = img.width * scale
     out_h = img.height * scale
-    print(f"[NeoSR] Inférence {img.width}x{img.height} -> {out_w}x{out_h}...", flush=True)
+    print(tr(
+        f"[NeoSR] Inférence {img.width}x{img.height} -> {out_w}x{out_h}...",
+        f"[NeoSR] Inference {img.width}x{img.height} -> {out_w}x{out_h}...",
+    ), flush=True)
 
     img_np = np.array(img).astype(np.float32) / 255.0
     img_t = torch.from_numpy(np.transpose(img_np, (2, 0, 1))).unsqueeze(0).to(device)
@@ -207,7 +215,7 @@ def run(model_path: str, input_path: str, output_path: str) -> None:
     out = np.transpose(out, (1, 2, 0))
     from runner_save import save_float
     save_float(out, output_path)
-    print(f"[NeoSR] Sauvegarde : {output_path}", flush=True)
+    print(tr(f"[NeoSR] Sauvegarde : {output_path}", f"[NeoSR] Saving: {output_path}"), flush=True)
 
     del model, img_t, out
 
@@ -223,6 +231,6 @@ if __name__ == "__main__":
     try:
         run(_model_path, _input_path, _output_path)
     except Exception as e:
-        print(f"[NeoSR] ERREUR : {e}", flush=True)
+        print(tr(f"[NeoSR] ERREUR : {e}", f"[NeoSR] ERROR: {e}"), flush=True)
         print(traceback.format_exc(), flush=True)
         sys.exit(1)
