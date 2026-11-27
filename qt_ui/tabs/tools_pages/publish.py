@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QThread, Signal
 from PySide6.QtGui import QFont
 
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 
 # provider display → settings key (matches the rest of the app)
@@ -372,17 +373,23 @@ class PublishPage(QWidget):
         self._update_dest()
 
     def _browse(self):
-        p, _ = QFileDialog.getOpenFileName(self, tr("Sélectionner le modèle", "Select the model"), "",
+        current = self.manual.text() or self._selected.get("model_path", "")
+        start = dialog_paths.start_dir("model", current, self.settings)
+        p, _ = QFileDialog.getOpenFileName(self, tr("Sélectionner le modèle", "Select the model"), start,
                                            tr("Modèles (*.safetensors *.pth);;Tous (*.*)", "Models (*.safetensors *.pth);;All (*.*)"))
         if not p:
             return
+        dialog_paths.remember("model", p, self.settings)
         self.manual.setText(p)
         self._from_manual(p)
 
     def _pick_config(self):
-        p, _ = QFileDialog.getOpenFileName(self, tr("Config d'entraînement", "Training config"), "",
+        current = self._selected.get("config_path", "")
+        start = dialog_paths.start_dir("options", current, self.settings, engine=self._selected.get("engine"))
+        p, _ = QFileDialog.getOpenFileName(self, tr("Config d'entraînement", "Training config"), start,
                                            tr("Config (*.yml *.yaml *.toml);;Tous (*.*)", "Config (*.yml *.yaml *.toml);;All (*.*)"))
         if p:
+            dialog_paths.remember("options", p, self.settings)
             d = dict(self._selected or {})
             d["config_path"] = p
             self._on_select(d)

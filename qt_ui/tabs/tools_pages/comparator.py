@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QImage, QPixmap
 from PySide6.QtCore import Qt
 
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 
 
@@ -90,9 +91,12 @@ class ComparatorPage(QWidget):
         parent.addLayout(row)
         return e
 
-    def _pick(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Image", "",
+    def _pick(self, edit):
+        start = dialog_paths.start_dir("images", edit.text(), self.settings)
+        p, _ = QFileDialog.getOpenFileName(self, "Image", start,
                                            "Images (*.png *.jpg *.jpeg *.webp *.bmp *.tiff)")
+        if p:
+            dialog_paths.remember("images", p, self.settings)
         return p
 
     def _open(self, p):
@@ -139,7 +143,7 @@ class ComparatorPage(QWidget):
         self._on_auto_load_toggled()
 
     def _load_a(self):
-        p = self._pick()
+        p = self._pick(self._a_edit)
         if p:
             from PIL import Image
             self._a = Image.open(p).convert("RGB"); self._a_edit.setText(p)
@@ -147,7 +151,7 @@ class ComparatorPage(QWidget):
             self._render()
 
     def _load_b(self):
-        p = self._pick()
+        p = self._pick(self._b_edit)
         if p:
             from PIL import Image
             self._b = Image.open(p).convert("RGB"); self._b_edit.setText(p)

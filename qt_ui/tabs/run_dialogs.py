@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QPainter, QPen, QColor, QPixmap, QImage, QFont
 from PySide6.QtCore import Qt, QThread, Signal, QTimer
 
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 
 
@@ -844,8 +845,10 @@ class ValidationDialog(QDialog):
             pass
 
     def _pick(self):
-        p = QFileDialog.getExistingDirectory(self, tr("Dossier images validation", "Validation images folder"))
+        start = dialog_paths.start_dir("dataset", self.folder.text(), self.settings)
+        p = QFileDialog.getExistingDirectory(self, tr("Dossier images validation", "Validation images folder"), start)
         if p:
+            dialog_paths.remember("dataset", p, self.settings)
             self.folder.setText(p); self.val_lq_dir = ""; self._manual = True; self._load(p)
 
     def _typed(self):

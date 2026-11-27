@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QFont
 
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 
 
@@ -56,9 +57,11 @@ class ImportConfigPage(QWidget):
         v.addWidget(self.btn_import)
 
     def _browse(self):
-        p, _ = QFileDialog.getOpenFileName(self, tr("Config à importer", "Config to import"), "",
+        start = dialog_paths.start_dir("options", self.path.text(), self.settings)
+        p, _ = QFileDialog.getOpenFileName(self, tr("Config à importer", "Config to import"), start,
                                            tr("Config YAML (*.yml *.yaml);;Tous (*.*)", "YAML Config (*.yml *.yaml);;All (*.*)"))
         if p:
+            dialog_paths.remember("options", p, self.settings)
             self.path.setText(p); self._scan()
 
     def _invalidate(self, *_):

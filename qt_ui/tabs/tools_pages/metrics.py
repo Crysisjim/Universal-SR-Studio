@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QFont
 
+from qt_ui import dialog_paths
 from qt_ui.i18n import get_lang, tr
 from src.core import checkpoint_compare, engine_paths
 from src.core.image_metrics import load01 as _load01, psnr as _psnr, ssim as _ssim
@@ -167,14 +168,15 @@ class MetricsPage(QWidget):
                             tr("Images produites par le modèle (super-résolues).\n"
                             "Même nom que le GT (extension libre, suffixe Quick Upscale « _UP » accepté).",
                             "Images produced by the model (super-resolved).\n"
-                            "Same name as the GT (any extension, Quick Upscale \"_UP\" suffix accepted)."))
+                            "Same name as the GT (any extension, Quick Upscale \"_UP\" suffix accepted)."),
+                            kind="images")
         self.forms.addWidget(original)
         checkpoint = QWidget()
         form = QVBoxLayout(checkpoint); form.setContentsMargins(0, 0, 0, 0)
         self.exp = self._row(form, tr("Dossier d’expérience", "Experiment folder"),
                              tr("Choisir l’expérience ou son dossier models. Les poids de resume_models sont aussi détectés.",
                                 "Choose the experiment or its models folder. Weights in resume_models are also detected."),
-                             self._experiment_start)
+                             kind="experiments")
         row = QHBoxLayout()
         row.addWidget(QLabel(tr("Itération", "Iteration")))
         self.iteration = QComboBox()
@@ -230,15 +232,7 @@ class MetricsPage(QWidget):
                 "Computes PSNR and SSIM per image, then the average. If sizes differ, "
                 "the SR is resized to the GT size."))
 
-    @staticmethod
-    def _experiment_start():
-        for engine in (engine_paths.redux_path(), engine_paths.neosr_path()):
-            folder = os.path.join(engine, "experiments")
-            if os.path.isdir(folder):
-                return folder
-        return engine_paths.base_engine_path()
-
-    def _row(self, parent, label, tip="", start=None):
+    def _row(self, parent, label, tip="", *, kind="dataset"):
         row = QHBoxLayout(); row.addWidget(QLabel(label))
         e = QLineEdit(); row.addWidget(e, 1)
         if tip:
@@ -246,9 +240,10 @@ class MetricsPage(QWidget):
         b = QPushButton("…"); b.setObjectName("ghost"); b.setFixedWidth(40)
         b.setToolTip(tr("Parcourir pour choisir le dossier.", "Browse to choose the folder."))
         def pick():
-            folder = QFileDialog.getExistingDirectory(self, tr("Dossier", "Folder"),
-                                                       e.text() or (start() if start else ""))
+            start = dialog_paths.start_dir(kind, e.text(), self.settings)
+            folder = QFileDialog.getExistingDirectory(self, tr("Dossier", "Folder"), start)
             if folder:
+                dialog_paths.remember(kind, folder, self.settings)
                 e.setText(folder)
                 e.editingFinished.emit()
         b.clicked.connect(pick)

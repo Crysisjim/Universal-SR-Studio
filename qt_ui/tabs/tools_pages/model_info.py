@@ -13,6 +13,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QFont
 
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 
 
@@ -59,9 +60,11 @@ class ModelInfoPage(QWidget):
                "Quickly converts this model to .safetensors (next to the source file)."))
 
     def _pick(self):
-        p, _ = QFileDialog.getOpenFileName(self, tr("Modèle", "Model"), "",
+        start = dialog_paths.start_dir("model", self.edit.text(), self.settings)
+        p, _ = QFileDialog.getOpenFileName(self, tr("Modèle", "Model"), start,
                                            tr("Modèles (*.pth *.safetensors *.pt *.onnx);;Tous (*.*)", "Models (*.pth *.safetensors *.pt *.onnx);;All (*.*)"))
         if p:
+            dialog_paths.remember("model", p, self.settings)
             self.edit.setText(p); self._analyze()
 
     def _analyze(self):

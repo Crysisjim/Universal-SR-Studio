@@ -29,6 +29,7 @@ _ARROW_RIGHT = _os.path.join(_ASSETS, "arrow_right.svg")
 _CW = 150  # uniform combo width across all modules
 
 from qt_ui.widgets import LabeledSlider
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 
 _IMG_EXT = {".png", ".jpg", ".jpeg", ".webp", ".tiff", ".tif", ".bmp"}
@@ -817,17 +818,21 @@ class PostProcessTab(QWidget):
 
     # ── pickers ──
     def _pick_image(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Image", self.src_edit.text() or "",
+        start = dialog_paths.start_dir("images", self.src_edit.text(), self.settings)
+        p, _ = QFileDialog.getOpenFileName(self, "Image", start,
                                            tr(
                                                "Images (*.png *.jpg *.jpeg *.webp *.tiff *.tif *.bmp);;Tous (*.*)",
                                                "Images (*.png *.jpg *.jpeg *.webp *.tiff *.tif *.bmp);;All (*.*)",
                                            ))
         if p:
+            dialog_paths.remember("images", p, self.settings)
             self.src_edit.setText(p); self.settings.set("pp_src", p); self._load_preview(p)
 
     def _pick_folder(self):
-        d = QFileDialog.getExistingDirectory(self, tr("Dossier source", "Source folder"), self.src_edit.text() or "")
+        start = dialog_paths.start_dir("images", self.src_edit.text(), self.settings)
+        d = QFileDialog.getExistingDirectory(self, tr("Dossier source", "Source folder"), start)
         if d:
+            dialog_paths.remember("images", d, self.settings)
             self.src_edit.setText(d); self.settings.set("pp_src", d); self._preview_from_source()
 
     def _preview_from_source(self, *_):
@@ -841,8 +846,10 @@ class PostProcessTab(QWidget):
             self._load_preview(src)
 
     def _pick_dir(self, edit):
-        d = QFileDialog.getExistingDirectory(self, tr("Dossier", "Folder"), edit.text() or "")
+        start = dialog_paths.start_dir("output", edit.text(), self.settings, source=self.src_edit.text())
+        d = QFileDialog.getExistingDirectory(self, tr("Dossier", "Folder"), start)
         if d:
+            dialog_paths.remember("output", d, self.settings)
             edit.setText(d); self.settings.set("pp_out", d)
 
     def _on_same_folder(self, on):

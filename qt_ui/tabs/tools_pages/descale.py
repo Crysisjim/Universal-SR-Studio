@@ -36,6 +36,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 
 _VIDEO_EXTS = {".mp4", ".mkv", ".avi", ".mov", ".webm", ".m4v", ".ts", ".wmv", ".flv"}
@@ -762,15 +763,20 @@ class DescalePage(QWidget):
             + tr("Tous les fichiers", "All files")
             + " (*)"
         )
+        start = dialog_paths.start_dir("media", self.ed_media.text(), self.settings)
         p, _ = QFileDialog.getOpenFileName(
-            self, tr("Choisir une image ou une vidéo", "Choose an image or video"), "", media_filter
+            self, tr("Choisir une image ou une vidéo", "Choose an image or video"), start, media_filter
         )
         if p:
+            dialog_paths.remember("media", p, self.settings)
             self.ed_media.setText(p)
 
     def _pick_dir(self, target: QLineEdit) -> None:
-        p = QFileDialog.getExistingDirectory(self, tr("Choisir un dossier", "Choose a folder"))
+        kind = "images" if target is self.ed_in_dir else "output"
+        start = dialog_paths.start_dir(kind, target.text(), self.settings, source=self.ed_in_dir.text())
+        p = QFileDialog.getExistingDirectory(self, tr("Choisir un dossier", "Choose a folder"), start)
         if p:
+            dialog_paths.remember(kind, p, self.settings)
             target.setText(p)
 
     def _sync_kernel_params(self) -> None:

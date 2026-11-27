@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QFont
 from PySide6.QtCore import Qt
 
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 
 
@@ -199,7 +200,14 @@ class AssistantTab(QWidget):
             row = QHBoxLayout(); e = QLineEdit(str(q.default or "")); _set_tip(e); row.addWidget(e, 1)
             b = QPushButton("…"); b.setObjectName("ghost"); b.setFixedWidth(40)
             b.setToolTip(tr("Parcourir pour choisir un dossier.", "Browse to choose a folder."))
-            b.clicked.connect(lambda _=False, ed=e: ed.setText(QFileDialog.getExistingDirectory(self, tr("Dossier", "Folder")) or ed.text()))
+            def pick_dataset():
+                start = dialog_paths.start_dir("dataset", e.text(), self.settings)
+                folder = QFileDialog.getExistingDirectory(self, tr("Dossier", "Folder"), start)
+                if folder:
+                    dialog_paths.remember("dataset", folder, self.settings)
+                    e.setText(folder)
+
+            b.clicked.connect(pick_dataset)
             row.addWidget(b); v.addLayout(row); self.widgets[q.id] = ("text", e)
         else:  # NUMBER / TEXT
             e = QLineEdit(str(q.default if q.default is not None else "")); _set_tip(e); v.addWidget(e)
@@ -494,10 +502,15 @@ class AssistantTab(QWidget):
         if not getattr(self, "_cfg_text", None):
             return
         ext = self._cfg_ext
-        path, _ = QFileDialog.getSaveFileName(self, tr("Enregistrer la config", "Save the config"), f"config{ext}",
+        engine = "NeoSR" if ext == ".toml" else "TraiNNer-Redux"
+        start = dialog_paths.start_dir("options", settings=self.settings, engine=engine)
+        name = os.path.basename(str(self._cfg.get("name") or "")) or "config"
+        path, _ = QFileDialog.getSaveFileName(self, tr("Enregistrer la config", "Save the config"),
+                                              os.path.join(start, name + ext),
                                               tr(f"Config (*{ext});;Tous (*.*)", f"Config (*{ext});;All (*.*)"))
         if not path:
             return
+        dialog_paths.remember("options", path, self.settings)
         if not path.lower().endswith(ext if ext == ".toml" else (".yml", ".yaml")):
             path += ext
         try:
@@ -513,6 +526,7 @@ class _RecipeDialog(QDialog):
         super().__init__(parent)
         from src.core.training_recipe import DEFAULT_ITERATIONS
         self.queue = queue
+        self.settings = queue.settings
         self.base_path = ""
         self.paired_roots = 0
         self.setWindowTitle(tr("Recette en 3 étapes", "Three-stage recipe"))
@@ -580,18 +594,21 @@ class _RecipeDialog(QDialog):
 
     def _pick_folder(self, field, *, multiple):
         current = field.text().strip()
-        folder = QFileDialog.getExistingDirectory(self, tr("Choisir un dossier", "Choose a folder"),
-                                                  current.split("|")[-1].strip())
+        start = dialog_paths.start_dir("dataset", current.split("|")[-1], self.settings)
+        folder = QFileDialog.getExistingDirectory(self, tr("Choisir un dossier", "Choose a folder"), start)
         if folder:
+            dialog_paths.remember("dataset", folder, self.settings)
             field.setText(f"{current} | {folder}" if current and multiple else folder)
 
     def _pick_base(self):
         from src.core.config_handler import read_config_document
         from src.core.training_recipe import recipe_dataset_mode
-        path, _ = QFileDialog.getOpenFileName(self, tr("Configuration de base", "Base config"), self.base_path,
+        start = dialog_paths.start_dir("options", self.base_path, self.settings)
+        path, _ = QFileDialog.getOpenFileName(self, tr("Configuration de base", "Base config"), start,
                                               "Config (*.yml *.yaml *.toml)")
         if not path:
             return
+        dialog_paths.remember("options", path, self.settings)
         redux = not path.lower().endswith(".toml")
         try:
             base = read_config_document(path)

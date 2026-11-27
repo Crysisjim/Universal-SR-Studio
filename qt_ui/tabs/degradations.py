@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QPixmap, QImage, QPainter
 from PySide6.QtCore import Qt, QThread, Signal, QEvent
 
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 from qt_ui.tabs.config_tab import _SliderBox
 from qt_ui.tabs.fixed_otf_tips import fixed_choice_tip, fixed_gate_tip, fixed_value_tip
@@ -1039,9 +1040,11 @@ class DegradationsTab(QWidget):
         return box
 
     def _browse(self):
-        p, _ = QFileDialog.getOpenFileName(self, tr("Image source", "Source image"), "",
+        start = dialog_paths.start_dir("images", self.src.text(), self.settings)
+        p, _ = QFileDialog.getOpenFileName(self, tr("Image source", "Source image"), start,
                                            tr("Images (*.png *.jpg *.jpeg *.webp *.bmp);;Tous (*.*)", "Images (*.png *.jpg *.jpeg *.webp *.bmp);;All (*.*)"))
         if p:
+            dialog_paths.remember("images", p, self.settings)
             self.src.setText(p); self.settings.set("last_preview_image", p); self._refresh()
 
     def _collect(self) -> dict:
@@ -1114,7 +1117,10 @@ class DegradationsTab(QWidget):
         # Use the configured Val GT folder directly; only ask if unset
         folder = self.settings.get("ds_val_gt", "") or ""
         if not folder or not os.path.isdir(folder):
-            folder = QFileDialog.getExistingDirectory(self, tr("Dossier GT (validation)", "GT folder (validation)"))
+            start = dialog_paths.start_dir("dataset", folder, self.settings)
+            folder = QFileDialog.getExistingDirectory(self, tr("Dossier GT (validation)", "GT folder (validation)"), start)
+            if folder:
+                dialog_paths.remember("dataset", folder, self.settings)
         if not folder:
             return
         scale = int(self.scale.text())

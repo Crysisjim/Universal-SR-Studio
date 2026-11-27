@@ -27,22 +27,25 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QThread, Signal, Qt, QProcess
 from PySide6.QtGui import QFont, QColor
 
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 
 _EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff"}
 
 
-def _row(parent, grid, r, label, folder=False, file=False, flt="Tous (*.*)"):
+def _row(parent, grid, r, label, *, kind, folder=False, flt="Tous (*.*)"):
     grid.addWidget(QLabel(label), r, 0)
     e = QLineEdit(); grid.addWidget(e, r, 1)
     b = QPushButton("…"); b.setObjectName("ghost"); b.setFixedWidth(40)
 
     def pick():
+        start = dialog_paths.start_dir(kind, e.text(), parent.settings)
         if folder:
-            p = QFileDialog.getExistingDirectory(parent, tr("Dossier", "Folder"))
+            p = QFileDialog.getExistingDirectory(parent, tr("Dossier", "Folder"), start)
         else:
-            p, _ = QFileDialog.getOpenFileName(parent, label, "", flt)
+            p, _ = QFileDialog.getOpenFileName(parent, label, start, flt)
         if p:
+            dialog_paths.remember(kind, p, parent.settings)
             e.setText(p)
     b.clicked.connect(pick); grid.addWidget(b, r, 2)
     return e
@@ -186,9 +189,13 @@ class HistoryPage(QWidget):
     def _export_txt(self):
         from datetime import datetime
         default = f"benchmark_{datetime.now().strftime('%Y%m%d_%H%M%S')}.txt"
-        path, _ = QFileDialog.getSaveFileName(self, tr("Exporter Benchmark", "Export Benchmark"), default, tr("Fichier texte (*.txt);;Tous (*.*)", "Text file (*.txt);;All (*.*)"))
+        start = dialog_paths.start_dir("benchmark", settings=self.settings)
+        path, _ = QFileDialog.getSaveFileName(self, tr("Exporter Benchmark", "Export Benchmark"),
+                                              os.path.join(start, default),
+                                              tr("Fichier texte (*.txt);;Tous (*.*)", "Text file (*.txt);;All (*.*)"))
         if not path:
             return
+        dialog_paths.remember("benchmark", path, self.settings)
         try:
             from src.core.training_history import export_benchmark_txt
             with open(path, "w", encoding="utf-8") as fh:
@@ -305,9 +312,9 @@ class LMDBPage(QWidget):
         hint.setWordWrap(True)
         v.addWidget(hint)
         g = QGridLayout(); v.addLayout(g)
-        self.src = _row(self, g, 0, tr("Source images :", "Source images:"), folder=True)
+        self.src = _row(self, g, 0, tr("Source images :", "Source images:"), kind="dataset", folder=True)
         self.src.setToolTip(tr("Dossier d'images à empaqueter dans la base LMDB.", "Image folder to package into the LMDB database."))
-        self.dst = _row(self, g, 1, tr("Sortie (.lmdb) :", "Output (.lmdb):"), folder=True)
+        self.dst = _row(self, g, 1, tr("Sortie (.lmdb) :", "Output (.lmdb):"), kind="dataset", folder=True)
         self.dst.setToolTip(tr("Chemin de la base LMDB à créer (l'extension .lmdb est ajoutée si absente).", "Path of the LMDB database to create (.lmdb extension added if missing)."))
         r = QHBoxLayout(); v.addLayout(r)
         self.btn = QPushButton(tr("▶ DÉMARRER", "▶ START")); self.btn.clicked.connect(self._start)
@@ -660,10 +667,10 @@ class BenchmarkPage(QWidget):
         self.train = self._prow(v, "Dataset train GT :", settings.get("bench_train_gt", ""), folder=True)
         self.vgt = self._prow(v, "Val GT (optionnel) :", "", folder=True)
         self.vlq = self._prow(v, "Val LQ (optionnel) :", "", folder=True)
-        self.test = self._prow(v, "Image test (optionnel) :", "", folder=False)
+        self.test = self._prow(v, "Image test (optionnel) :", "", kind="images", folder=False)
         self.test.setToolTip(tr("Image upscalée à la fin de chaque test (sauf Redux + Features, qui n'en fait pas).",
                                 "Image upscaled at the end of each test (except Redux + Features, which has no upscale test)."))
-        self.out = self._prow(v, tr("Dossier résultats :", "Results folder:"), settings.get("bench_out", os.path.join(__import__("src.core.engine_paths", fromlist=["base_engine_path"]).base_engine_path(), "benchmark_results")), folder=True)
+        self.out = self._prow(v, tr("Dossier résultats :", "Results folder:"), settings.get("bench_out", os.path.join(__import__("src.core.engine_paths", fromlist=["base_engine_path"]).base_engine_path(), "benchmark_results")), kind="benchmark")
 
         crow = QHBoxLayout()
         self.reset_state = QCheckBox(tr("Reset état (repart de zéro)", "Reset state (start over)"))
@@ -726,17 +733,22 @@ class BenchmarkPage(QWidget):
         for c in (self.m_normal, self.m_fp16, self.m_bf16, self.m_tf32):
             c.setEnabled(arch)
 
-    def _prow(self, layout, label, value, folder=True):
+    def _prow(self, layout, label, value, *, kind="dataset", folder=True):
         r = QHBoxLayout(); lb = QLabel(label); lb.setFixedWidth(170); r.addWidget(lb)
         e = QLineEdit(value or ""); r.addWidget(e, 1)
         b = QPushButton("…"); b.setObjectName("ghost"); b.setFixedWidth(40)
 
         def pick():
-            p = QFileDialog.getExistingDirectory(self, label) if folder else QFileDialog.getOpenFileName(self, label, "", tr(
-                "Images (*.png *.jpg *.jpeg);;Tous (*.*)",
-                "Images (*.png *.jpg *.jpeg);;All (*.*)",
-            ))[0]
+            start = dialog_paths.start_dir(kind, e.text(), self.settings)
+            if folder:
+                p = QFileDialog.getExistingDirectory(self, label, start)
+            else:
+                p, _ = QFileDialog.getOpenFileName(self, label, start, tr(
+                    "Images (*.png *.jpg *.jpeg);;Tous (*.*)",
+                    "Images (*.png *.jpg *.jpeg);;All (*.*)",
+                ))
             if p:
+                dialog_paths.remember(kind, p, self.settings)
                 e.setText(p)
         b.clicked.connect(pick); r.addWidget(b); layout.addLayout(r)
         return e

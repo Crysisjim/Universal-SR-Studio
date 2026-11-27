@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QThread, Signal, Qt
 from PySide6.QtGui import QFont, QPixmap
 
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 
 # resample-method name → PIL constant (resolved lazily so import never needs PIL).
@@ -613,8 +614,10 @@ class GenLQPage(QWidget):
         return e
 
     def _pick_dir(self, edit):
-        d = QFileDialog.getExistingDirectory(self, tr("Dossier", "Folder"), edit.text() or "")
+        start = dialog_paths.start_dir("dataset", edit.text(), self.settings)
+        d = QFileDialog.getExistingDirectory(self, tr("Dossier", "Folder"), start)
         if d:
+            dialog_paths.remember("dataset", d, self.settings)
             edit.setText(d)
 
     def _file_row(self, layout, label, key):
@@ -628,11 +631,13 @@ class GenLQPage(QWidget):
         return e
 
     def _pick_video(self, edit):
+        start = dialog_paths.start_dir("video", edit.text(), self.settings)
         p, _ = QFileDialog.getOpenFileName(
-            self, tr("Fichier vidéo", "Video file"), edit.text() or "",
+            self, tr("Fichier vidéo", "Video file"), start,
             tr("Vidéos (*.mp4 *.mkv *.avi *.mov *.webm *.m4v *.flv *.wmv);;Tous (*.*)",
                "Videos (*.mp4 *.mkv *.avi *.mov *.webm *.m4v *.flv *.wmv);;All (*.*)"))
         if p:
+            dialog_paths.remember("video", p, self.settings)
             edit.setText(p)
 
     def _on_mode_change(self, _idx=None):
@@ -870,10 +875,12 @@ class GenLQPage(QWidget):
         super().resizeEvent(ev); self._rescale_previews()
 
     def _load_preview(self):
-        p, _ = QFileDialog.getOpenFileName(self, tr("Charger image test", "Load test image"), "",
+        start = dialog_paths.start_dir("images", settings=self.settings)
+        p, _ = QFileDialog.getOpenFileName(self, tr("Charger image test", "Load test image"), start,
                                            tr("Images (*.png *.jpg *.jpeg *.bmp *.webp);;Tous (*.*)", "Images (*.png *.jpg *.jpeg *.bmp *.webp);;All (*.*)"))
         if not p:
             return
+        dialog_paths.remember("images", p, self.settings)
         try:
             from PIL import Image
             self._prev_pil = Image.open(p).convert("RGB")

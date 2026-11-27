@@ -27,6 +27,7 @@ from PySide6.QtGui import QPixmap, QPainter, QColor, QRadialGradient, QPolygonF
 from PySide6.QtCore import Qt, QTimer, Signal, QThread, QPointF
 
 from qt_ui.widgets import LabeledSlider, hsep
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 
 # Video/temporal archs (traiNNer/archs/arch_info.py::TEMPORAL_ARCHS) — the only
@@ -513,25 +514,6 @@ class ConfigTab(QWidget):
         cb.currentIndexChanged.connect(self._schedule_vram)
         grid.addWidget(cb, r, c + 1); return cb
 
-    def _browse_start_dir(self, ed, key):
-        """Where a path picker should open: the folder already typed, else a sensible
-        dataset default derived from the field key (train vs val)."""
-        cur = (ed.text() or "").strip()
-        if cur:
-            d = cur if os.path.isdir(cur) else os.path.dirname(cur)
-            if d and os.path.isdir(d):
-                return d
-        try:
-            from src.core.engine_paths import base_engine_path
-            sub = "val" if "val" in key.lower() else "train"
-            cand = os.path.join(base_engine_path(), "datasets", sub)
-            if os.path.isdir(cand):
-                return cand
-            ds = os.path.join(base_engine_path(), "datasets")
-            return ds if os.path.isdir(ds) else ""
-        except Exception:
-            return ""
-
     def _path(self, grid, r, key, label, pick_file=False, flt="Tous (*.*)", tooltip=""):
         lb = QLabel(label + " :")
         if tooltip:
@@ -552,14 +534,18 @@ class ConfigTab(QWidget):
         if tooltip:
             b.setToolTip(tooltip)
 
-        def _pick(_=False, ed=e, k=key, pf=pick_file):
-            if pf:
-                chosen = QFileDialog.getOpenFileName(self, tr("Fichier", "File"), self._browse_start_dir(ed, k), flt)[0]
+        kind = "experiments" if key == "resume_state" else "model" if pick_file else "dataset"
+
+        def _pick():
+            start = dialog_paths.start_dir(kind, e.text(), self.settings, engine=self._engine())
+            if pick_file:
+                chosen, _ = QFileDialog.getOpenFileName(self, tr("Fichier", "File"), start, flt)
             else:
-                chosen = QFileDialog.getExistingDirectory(self, tr("Dossier", "Folder"), self._browse_start_dir(ed, k))
+                chosen = QFileDialog.getExistingDirectory(self, tr("Dossier", "Folder"), start)
             if chosen:
-                ed.setText(chosen)
-                self.settings.set(f"cfg_path_{k}", chosen)
+                dialog_paths.remember(kind, chosen, self.settings)
+                e.setText(chosen)
+                self.settings.set(f"cfg_path_{key}", chosen)
         b.clicked.connect(_pick)
         grid.addWidget(b, r, 2)
 
@@ -616,8 +602,14 @@ class ConfigTab(QWidget):
                           "Folder where the engine writes checkpoints/logs/TensorBoard for this experiment.\nLeave empty = the engine's default “experiments” folder."))
         r3.addWidget(exp, 1)
         bexp = QPushButton("…"); bexp.setFixedWidth(40)
-        bexp.clicked.connect(lambda _=False: exp.setText(
-            QFileDialog.getExistingDirectory(self, tr("Dossier", "Folder")) or exp.text()))
+        def pick_experiments():
+            start = dialog_paths.start_dir("experiments", exp.text(), self.settings, engine=self._engine())
+            folder = QFileDialog.getExistingDirectory(self, tr("Dossier", "Folder"), start)
+            if folder:
+                dialog_paths.remember("experiments", folder, self.settings)
+                exp.setText(folder)
+
+        bexp.clicked.connect(pick_experiments)
         r3.addWidget(bexp)
         hint = QLabel(tr("Si laissé vide : dossier « experiments » par défaut du moteur choisi.",
                          "If left empty: the chosen engine's default “experiments” folder is used."))
@@ -1233,12 +1225,18 @@ class ConfigTab(QWidget):
                 _add(en)
                 bb = QPushButton("📂"); bb.setObjectName("ghost"); bb.setFixedWidth(40); bb.setFixedHeight(26)
                 bb.setStyleSheet('font-family:"Segoe UI Emoji"; font-size:13px; padding:0;')
-                bb.clicked.connect(lambda _=False, ed=en, f=flt: ed.setText(
-                    QFileDialog.getOpenFileName(self, tr("Poids", "Weights"), "", f)[0] or ed.text()))
+                bb.clicked.connect(lambda _=False, ed=en, f=flt: self._pick_loss_weights(ed, f))
                 _add(bb)
         row.addStretch(0)
         layout.addLayout(row)
         self._loss_rows[key] = ws
+
+    def _pick_loss_weights(self, edit, file_filter):
+        start = dialog_paths.start_dir("model", edit.text(), self.settings)
+        path, _ = QFileDialog.getOpenFileName(self, tr("Poids", "Weights"), start, file_filter)
+        if path:
+            dialog_paths.remember("model", path, self.settings)
+            edit.setText(path)
 
     @staticmethod
     def _loss_badge(key: str) -> QLabel:
@@ -2100,16 +2098,11 @@ class ConfigTab(QWidget):
         return s
 
     def _pick_pipe_file(self, edit):
-        start = os.path.dirname(edit.text().strip()) if edit.text().strip() else ""
-        if not start:
-            try:
-                from src.core.engine_paths import base_engine_path
-                start = os.path.join(base_engine_path(), "Option Custom", "trainner_redux")
-            except Exception:
-                start = ""
+        start = dialog_paths.start_dir("options", edit.text(), self.settings, engine="TraiNNer-Redux")
         path, _ = QFileDialog.getOpenFileName(self, tr("Fichier d'options", "Option file"), start,
                                               "Config Redux (*.yml *.yaml)")
         if path:
+            dialog_paths.remember("options", path, self.settings)
             edit.setText(path)
 
     def _chain_pipe_files(self):
@@ -2181,9 +2174,11 @@ class ConfigTab(QWidget):
         return e
 
     def _gen_pipeline(self, test_mode=False):
-        folder = QFileDialog.getExistingDirectory(self, tr("Dossier de sortie des configs", "Configs output folder"))
+        start = dialog_paths.start_dir("options", settings=self.settings, engine=self._engine())
+        folder = QFileDialog.getExistingDirectory(self, tr("Dossier de sortie des configs", "Configs output folder"), start)
         if not folder:
             return
+        dialog_paths.remember("options", folder, self.settings)
         try:
             from src.core.config_handler import ConfigHandler
             base = self._data()
@@ -3446,8 +3441,6 @@ class ConfigTab(QWidget):
         return True
 
     def _save(self, quiet=False):
-        # Default to the engine's Option Custom subfolder + pre-fill the experiment name
-        # and the right extension (.yml for Redux, .toml for NeoSR) — like the CTk app.
         if not quiet and not self._check_patch_min():
             return None
         if not quiet and not self._check_val_scale():
@@ -3457,18 +3450,13 @@ class ConfigTab(QWidget):
         is_redux = "Redux" in self._engine()
         ext = ".yml" if is_redux else ".toml"
         name = (self.fields["name"].text().strip() if "name" in self.fields else "") or "experiment"
-        try:
-            from src.core.engine_paths import base_engine_path
-            base = os.path.join(base_engine_path(), "Option Custom",
-                                "trainner_redux" if is_redux else "neosr")
-            os.makedirs(base, exist_ok=True)
-        except Exception:
-            base = os.path.expanduser("~")
-        default_path = os.path.join(base, name + ext)
+        start = dialog_paths.start_dir("options", settings=self.settings, engine=self._engine())
+        default_path = os.path.join(start, (os.path.basename(name) or "experiment") + ext)
         flt = "Config Redux (*.yml *.yaml)" if is_redux else "Config NeoSR (*.toml)"
         path, _ = QFileDialog.getSaveFileName(self, "Enregistrer la config", default_path, flt)
         if not path:
             return None
+        dialog_paths.remember("options", path, self.settings)
         try:
             from src.core.config_handler import ConfigHandler
             ch = ConfigHandler()
@@ -3530,20 +3518,12 @@ class ConfigTab(QWidget):
             QMessageBox.critical(self, "Tester", tr(f"Config enregistrée mais lancement échoué : {e}", f"Config saved but launch failed: {e}"))
 
     def _load(self):
-        # open in the engine's Option Custom subfolder by default (like the CTk app)
-        is_redux = "Redux" in self._engine()
-        start_dir = ""
-        try:
-            from src.core.engine_paths import base_engine_path
-            cand = os.path.join(base_engine_path(), "Option Custom",
-                                "trainner_redux" if is_redux else "neosr")
-            start_dir = cand if os.path.isdir(cand) else os.path.dirname(cand)
-        except Exception:
-            pass
-        path, _ = QFileDialog.getOpenFileName(self, tr("Charger config", "Load config"), start_dir,
+        start = dialog_paths.start_dir("options", settings=self.settings, engine=self._engine())
+        path, _ = QFileDialog.getOpenFileName(self, tr("Charger config", "Load config"), start,
                                               tr("Config (*.yml *.yaml *.toml);;Tous (*.*)", "Config (*.yml *.yaml *.toml);;All (*.*)"))
         if not path:
             return
+        dialog_paths.remember("options", path, self.settings)
         try:
             from src.core.config_handler import ConfigHandler
             ok, flat = ConfigHandler().load_config(path)
