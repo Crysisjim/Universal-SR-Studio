@@ -480,6 +480,8 @@ ENGINE_PATCHES: list[dict] = [
             '\n'
             '                    elif label == "l_g_ldl":\n'
         ),
+        # the adaptive D warm-start patches below edit this block
+        "applied_marker": '                    elif label == "l_g_gan2":\n',
         "description": ("Deux discriminateurs : ajoute la perte de G face à D2.", "2-discriminator support: generator loss vs net_d2 (l_g_gan2) with its own adaptive-D EMA; D1's pause flag uses the tracked self._d_optim_idx."),
     },
     {
@@ -1417,6 +1419,49 @@ ENGINE_PATCHES: list[dict] = [
             "                    and torch.cuda.get_device_capability(self.device)[0] >= 7\n"
         ),
         "description": "compile_losses: skipped below sm_70 (Inductor GPUTooOldForTriton on Pascal).",
+    },
+    # Adaptive D warm start. The smoothed l_g_gan starts at 0 (and again after a resume,
+    # it is not saved): while it climbs from 0, "ema rises above ema × threshold" is true
+    # at every step, so D stayed paused for thousands of iterations after the GAN start.
+    # Start the EMA at the first GAN loss instead. adaptive_d already disables the CUDA
+    # graph, so the bool() sync is fine.
+    {
+        "engine": "redux",
+        "path": "traiNNer/models/sr_model.py",
+        "old": (
+            "                        if self.adaptive_d:\n"
+            "                            l_g_gan_ema = (\n"
+        ),
+        "new": (
+            "                        if self.adaptive_d:\n"
+            "                            # USRS: EMA starts at the first GAN loss, not 0\n"
+            "                            if not bool(self.l_g_gan_ema):\n"
+            "                                self.l_g_gan_ema = l_g_loss.detach().clone()\n"
+            "                            l_g_gan_ema = (\n"
+        ),
+        "description": (
+            "Adaptive D : la moyenne de la perte GAN démarre à la 1re valeur (D n'est plus en pause au départ).",
+            "Adaptive D: the GAN loss EMA starts at the first value (D no longer paused at the start).",
+        ),
+    },
+    {
+        "engine": "redux",
+        "path": "traiNNer/models/sr_model.py",
+        "old": (
+            "                        if self.adaptive_d:\n"
+            "                            l_g_gan_ema2 = (\n"
+        ),
+        "new": (
+            "                        if self.adaptive_d:\n"
+            "                            # USRS: EMA starts at the first GAN loss, not 0\n"
+            "                            if not bool(self.l_g_gan_ema2):\n"
+            "                                self.l_g_gan_ema2 = l_g_loss.detach().clone()\n"
+            "                            l_g_gan_ema2 = (\n"
+        ),
+        "description": (
+            "Adaptive D (D2) : même démarrage de la moyenne à la 1re perte GAN.",
+            "Adaptive D (D2): same EMA warm start at the first GAN loss.",
+        ),
     },
 ]
 

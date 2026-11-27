@@ -567,6 +567,8 @@ class ConfigHandler:
         flat["total_iter"] = iter_val
         flat["warmup_iter"] = train.get("warmup_iter", -1)
         flat["adaptive_d"] = str(train.get("adaptive_d", False)).lower()
+        flat["adaptive_d_threshold"] = str(train.get("adaptive_d_threshold", 1.02))
+        flat["adaptive_d_ema_decay"] = str(train.get("adaptive_d_ema_decay", 0.999))
         flat["gan_start_iter"] = str(train.get("gan_start_iter", 0))
         flat["gan_auto_start"] = str(train.get("gan_auto_start", False)).lower()
         flat["gan_auto_patience"] = str(train.get("gan_auto_patience", 3))
@@ -1620,6 +1622,10 @@ class ConfigHandler:
                 "total_iter": total_iter,
                 "warmup_iter": safe_num("warmup_iter", -1, int),
                 "adaptive_d": safe_bool("adaptive_d", False),
+                # Adaptive D sensitivity (redux TrainOptions); defaults = engine defaults
+                **({"adaptive_d_threshold": safe_num("adaptive_d_threshold", 1.02, float),
+                    "adaptive_d_ema_decay": safe_num("adaptive_d_ema_decay", 0.999, float)}
+                   if safe_bool("adaptive_d", False) else {}),
                 # Delayed GAN start (engine patches gan_start_iter / gan_auto_* /
                 # gan_restart_lr). Written only when used.
                 **_gan_start_section(data, safe_num, safe_bool),

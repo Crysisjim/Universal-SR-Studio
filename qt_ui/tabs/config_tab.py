@@ -629,7 +629,35 @@ class ConfigTab(QWidget):
             "(évite qu'un des deux domine trop l'autre).",
             "Dynamically adjusts how often the discriminator trains based on the G/D balance "
             "(prevents either side from overpowering the other)."))
-        ganhdr.addWidget(self.fields["adaptive_d"]); ganhdr.addStretch(1)
+        ganhdr.addWidget(self.fields["adaptive_d"])
+        # Adaptive D sensitivity (traiNNer-redux): D pauses when the smoothed generator
+        # GAN loss rises above threshold × its previous value.
+        _adt = QLineEdit("1.02"); _adt.setFixedWidth(52); self.fields["adaptive_d_threshold"] = _adt
+        _adt.setToolTip(tr(
+            "Sensibilité d'Adaptive D (seuil, défaut 1,02).\n"
+            "Le discriminateur se met en pause quand la loss GAN lissée du générateur dépasse "
+            "seuil × sa valeur précédente.\n"
+            "Plus bas (1,005-1,01) : pauses plus fréquentes, D plus faible (moins de grain / bruit).\n"
+            "Plus haut (1,05-1,1) : D presque jamais en pause.\nTraiNNer-Redux seulement.",
+            "Adaptive D sensitivity (threshold, default 1.02).\n"
+            "The discriminator pauses when the generator's smoothed GAN loss rises above "
+            "threshold × its previous value.\n"
+            "Lower (1.005-1.01): more frequent pauses, weaker D (less grain / noise).\n"
+            "Higher (1.05-1.1): D almost never pauses.\nTraiNNer-Redux only."))
+        _ade = QLineEdit("0.999"); _ade.setFixedWidth(56); self.fields["adaptive_d_ema_decay"] = _ade
+        _ade.setToolTip(tr(
+            "Lissage d'Adaptive D (EMA de la loss GAN, défaut 0,999).\n"
+            "Plus haut (0,9995) : réagit lentement, ignore les pics.\n"
+            "Plus bas (0,99) : réagit vite, pauses plus nerveuses.\nTraiNNer-Redux seulement.",
+            "Adaptive D smoothing (EMA of the GAN loss, default 0.999).\n"
+            "Higher (0.9995): reacts slowly, ignores spikes.\n"
+            "Lower (0.99): reacts fast, twitchier pauses.\nTraiNNer-Redux only."))
+        for _lbl, _w in ((tr("Seuil :", "Threshold:"), _adt), (tr("Lissage :", "Smoothing:"), _ade)):
+            ganhdr.addSpacing(8); ganhdr.addWidget(QLabel(_lbl)); ganhdr.addWidget(_w)
+        _sync_ad = lambda *_: (_adt.setEnabled(self.fields["adaptive_d"].isChecked()),
+                               _ade.setEnabled(self.fields["adaptive_d"].isChecked()))
+        self.fields["adaptive_d"].toggled.connect(_sync_ad); _sync_ad()
+        ganhdr.addStretch(1)
 
         self.gan_opts = QWidget(); go = QVBoxLayout(self.gan_opts); go.setContentsMargins(0, 6, 0, 0); go.setSpacing(8)
         row = QHBoxLayout(); row.setSpacing(4); go.addLayout(row)
