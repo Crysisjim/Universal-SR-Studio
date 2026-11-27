@@ -1840,6 +1840,7 @@ def apply_engine_patches(
         if log:
             log(tr(f"[PATCH] Installation OTF fixe échouée : {e}", f"[PATCH] Could not install Fixed OTF: {e}"))
     applied = []  # one detail line per patch written this run (summarised in the log)
+    total = active = 0  # patches whose target exists / patches now in place
     for patch in ENGINE_PATCHES:
         if patch["engine"] != engine:
             continue
@@ -1848,6 +1849,7 @@ def apply_engine_patches(
         target = os.path.join(engine_root, *patch["path"].split("/"))
         if not os.path.isfile(target):
             continue
+        total += 1
         try:
             with open(target, "r", encoding="utf-8") as f:
                 content = f.read()
@@ -1856,10 +1858,12 @@ def apply_engine_patches(
                 log(tr(f"[PATCH] Lecture échouée {patch['path']} : {e}", f"[PATCH] Could not read {patch['path']}: {e}"))
             continue
         if patch["new"] in content:
+            active += 1
             continue  # already applied
         # A later patch may rewrite part of this one's new text (e.g. the gradient guard
         # inside the 2-discriminator block): a marker then proves it was applied.
         if patch.get("applied_marker") and patch["applied_marker"] in content:
+            active += 1
             continue
         if patch["old"] not in content:
             if log:
@@ -1881,22 +1885,26 @@ def apply_engine_patches(
             with open(target, "w", encoding="utf-8") as f:
                 f.write(content)
             applied.append(f"{patch['path']} — {_desc(patch, 1)}")
+            active += 1
         except Exception as e:
             if log:
                 log(tr(f"[PATCH] Échec application {patch['path']} : {e}", f"[PATCH] Could not apply patch to {patch['path']}: {e}"))
-    if applied and log:
-        # One summary line instead of one line per patch (a fresh engine gets ~80);
-        # the full list goes to usrs_patches.log at the engine root.
-        detail = os.path.join(engine_root, "usrs_patches.log")
-        try:
-            with open(detail, "w", encoding="utf-8") as f:
-                f.write("\n".join(applied) + "\n")
-        except OSError:
-            detail = ""
-        where = tr(f" (détail : {detail})", f" (details: {detail})") if detail else ""
-        log(tr(f"[PATCH] {len(applied)} correctif(s) moteur appliqué(s){where}.",
-               f"[PATCH] {len(applied)} engine patch(es) applied{where}."))
-
+    if log and total:
+        # One summary line instead of one line per patch (a fresh engine gets ~80):
+        # "active/total" makes a patch that no longer applies visible at a glance.
+        # The patches written this run are listed in usrs_patches.log (engine root).
+        where = ""
+        if applied:
+            detail = os.path.join(engine_root, "usrs_patches.log")
+            try:
+                with open(detail, "w", encoding="utf-8") as f:
+                    f.write("\n".join(applied) + "\n")
+                where = tr(f" — {len(applied)} nouveau(x), détail : {detail}",
+                           f" — {len(applied)} new, details: {detail}")
+            except OSError:
+                where = tr(f" — {len(applied)} nouveau(x)", f" — {len(applied)} new")
+        log(tr(f"[PATCH] Correctifs moteur actifs : {active}/{total}{where}",
+               f"[PATCH] Engine patches active: {active}/{total}{where}"))
 
 def apply_all_known_engines(base_dir: str, log: Optional[Callable[[str], None]] = None) -> None:
     """Convenience wrapper: applies redux patches under <base_dir>/traiNNer-redux and
