@@ -62,12 +62,13 @@ patch("setup.py", [
                     "-O3",
                     "-std=c++17",''',
      '''        _win = ["-D_USE_MATH_DEFINES"] if os.name == "nt" else []  # USS: M_LOG2E on MSVC
+        # USS: C++20 — torch >= 2.10 headers use designated initializers (c10 SourceLocation)
         extra_compile_args = {
-            "cxx": ["-O3", "-std=c++17"] + _win,
+            "cxx": ["-O3", "-std=c++20"] + (["/std:c++20"] if os.name == "nt" else []) + _win,
             "nvcc": append_nvcc_threads(
                 _win + [
                     "-O3",
-                    "-std=c++17",'''),
+                    "-std=c++20",'''),
 ])
 
 ROCM_IN_LAMBDA = re.compile(

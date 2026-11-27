@@ -132,7 +132,7 @@ def _pick_selective_scan():
         _NO_KERNEL_WARNED = True
         print("[MambaIR] WARNING: mamba_ssm (compiled selective-scan CUDA kernel) is not installed "
               "in this environment: using the pure-PyTorch scan (much slower, much more VRAM). "
-              "The legacy bundled kernel requires torch 2.7.0+cu126 on CPython 3.12.",
+              "The bundled kernel requires torch 2.14.1+cu126 on CPython 3.12.",
               flush=True)
     return _selective_scan_ref
 

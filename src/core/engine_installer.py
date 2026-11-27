@@ -243,7 +243,7 @@ def bundled_mamba_wheel() -> str | None:
 
 def _mamba_install_code(vpy_var: str, indent: str = "") -> str:
     """Script fragment: install the bundled mamba_ssm wheel into the venv. Built against
-    torch 2.7.0+cu126 / CPython 3.12 — skipped (with a log line) for any other torch.
+    torch 2.14.1+cu126 / CPython 3.12 — skipped (with a log line) for any other torch.
     Never fatal: MambaIR still runs on its pure-PyTorch scan without it."""
     import textwrap
     whl = bundled_mamba_wheel() or ""
@@ -255,12 +255,12 @@ if _MAMBA_WHL and os.path.exists(_MAMBA_WHL):
                              capture_output=True, text=True, timeout=60).stdout.strip()
     except Exception:
         _tv = ""
-    if _tv.startswith("2.7.0+cu126") and _tv.endswith("True"):
+    if _tv.startswith("2.14.1+cu126") and _tv.endswith("True"):
         print(tr(">> Installation de mamba_ssm (noyau CUDA MambaIR, build Windows embarqué)...", ">> Installing mamba_ssm (MambaIR CUDA kernel, bundled Windows build)..."), flush=True)
         if subprocess.call([{vpy_var}, "-m", "pip", "install", "--no-deps", _MAMBA_WHL]) != 0:
             print(tr(">> [WARN] mamba_ssm non installé : MambaIR utilisera le scan PyTorch (lent).", ">> [WARN] mamba_ssm was not installed: MambaIR will use the PyTorch scan (slow)."), flush=True)
     else:
-        print(tr(">> mamba_ssm embarqué ignoré : il requiert torch 2.7.0+cu126. MambaIR utilisera le scan PyTorch.", ">> Skipping bundled mamba_ssm: it requires torch 2.7.0+cu126. MambaIR will use the PyTorch scan."), "(", _tv or "?", ")", flush=True)
+        print(tr(">> mamba_ssm embarqué ignoré : il requiert torch 2.14.1+cu126. MambaIR utilisera le scan PyTorch.", ">> Skipping bundled mamba_ssm: it requires torch 2.14.1+cu126. MambaIR will use the PyTorch scan."), "(", _tv or "?", ")", flush=True)
 """, indent)
 
 

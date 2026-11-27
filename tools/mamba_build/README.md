@@ -8,12 +8,13 @@ happens).
 
 The portable build ships a prebuilt wheel in `vendor_wheels/`. The engine installer and
 "reinstall dependencies" install it into the engine venv when that venv runs
-torch 2.7.0+cu126 on CPython 3.12. This folder rebuilds that wheel.
+torch 2.14.1+cu126 on CPython 3.12. This folder rebuilds that wheel. torch >= 2.10 headers
+need C++20 (the patch sets `-std=c++20`).
 
 ## Requirements
 
 - Visual Studio 2022 with the C++ workload (`cl.exe`).
-- CUDA Toolkit 12.6 (`CUDA_HOME` in `build_mamba.bat`).
+- CUDA Toolkit 12.6 (`CUDA_HOME` in `build_mamba.bat`). Set `PY` to build against another venv.
 - Python headers in the engine venv. The engine's portable Python has none, and torch's
   build reads them from `sys.base_prefix`, which is `runtimes\.venv\Scripts` here. Copy
   `tools\include\` → `.venv\Scripts\Include\` and `tools\libs\` → `.venv\Scripts\libs\`
