@@ -224,7 +224,7 @@ class ConverterPage(QWidget):
         opts["lang"] = get_lang()
         opts["tf32"] = self.tf32.isChecked()
         self.log.clear()
-        self.btn.setEnabled(False); self.btn.setText("Conversion…")
+        self.btn.setEnabled(False); self.btn.setText(tr("Conversion…", "Converting…"))
         self.toolBusy.emit()
         self.worker = _ConvertWorker(pth, out_dir, opts)
         self.worker.line.connect(self.log.appendPlainText)

@@ -235,7 +235,10 @@ def _disjoint_folders(folders):
     for i, a in enumerate(paths):
         for b in paths[i + 1:]:
             if a == b or a in b.parents or b in a.parents:
-                raise ValueError(f"Dossiers identiques ou imbriqués / Same or nested folders: {a} / {b}")
+                raise ValueError(tr(
+                    f"Dossiers identiques ou imbriqués : {a} / {b}",
+                    f"Same or nested folders: {a} / {b}",
+                ))
 
 
 def _save_grained_pair(hq_img, lq_img, hq_path, lq_path):
@@ -305,14 +308,14 @@ def process_folder(hq, lq, opts, progress=None, preview=None, log=None, same_ext
     if shared_grain:
         names = [Path(f).with_suffix(".png").name if not same_ext else f for f in files]
         if any(Path(n).suffix.lower() != ".png" for n in names):
-            raise ValueError("Le grain HQ+LQ exige une sortie PNG. / Shared HQ+LQ grain requires PNG output.")
+            raise ValueError(tr("Le grain HQ+LQ exige une sortie PNG.", "Shared HQ+LQ grain requires PNG output."))
         if len({os.path.normcase(n) for n in names}) != len(names):
-            raise ValueError("Noms de sortie PNG en double. / Duplicate PNG output names.")
+            raise ValueError(tr("Noms de sortie PNG en double.", "Duplicate PNG output names."))
         for name in names:
             for folder in (pair_dir, lq):
                 path = Path(folder, name)
                 if os.path.lexists(path):
-                    raise FileExistsError(f"Sortie existante / Output already exists: {path}")
+                    raise FileExistsError(tr(f"Sortie existante : {path}", f"Output already exists: {path}"))
     if pair_dir:
         _disjoint_folders((hq, lq, pair_dir))
         os.makedirs(pair_dir, exist_ok=True)
@@ -839,8 +842,10 @@ def process_video(video_path, hq_dir, lq_dir, opts, prefix=None, fps=0,
     shared_grain = _shared_grain_enabled(opts)
     if shared_grain:
         if (img_format or "png8").lower() != "png8":
-            raise ValueError("Le grain HQ+LQ en vidéo exige PNG 8 bits. / "
-                             "Video HQ+LQ grain requires 8-bit PNG.")
+            raise ValueError(tr(
+                "Le grain HQ+LQ en vidéo exige PNG 8 bits.",
+                "Video HQ+LQ grain requires 8-bit PNG.",
+            ))
         _dirs["Train GT"] = paired_hq_dir(lq_dir)
         if _vc > 0:
             _dirs["Val GT"] = paired_hq_dir(_dirs["Val LQ"])

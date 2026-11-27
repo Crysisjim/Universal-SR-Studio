@@ -222,7 +222,10 @@ def _build_model(pth, state, opts, log):
         from src.core import arch_infer
         arch = arch_infer.detect(state)
         if arch in arch_infer.SEQUENCE_ARCHS:
-            log(f"   {arch} est un modèle vidéo — exporté par l'export séquence.")
+            log(_translator(opts)(
+                f"   {arch} est un modèle vidéo — exporté par l'export séquence.",
+                f"   {arch} is a video model — exported via sequence export.",
+            ))
             return None, 1, {}
         if arch:
             from src.core import engine_paths as _ep
@@ -270,7 +273,10 @@ def _build_model(pth, state, opts, log):
         m.load_state_dict(state, strict=True); m.eval()
         return m, sc, {}
     except Exception as e:
-        log(f"   ❌ Construction du modèle impossible : {e}")
+        log(_translator(opts)(
+            f"   ❌ Construction du modèle impossible : {e}",
+            f"   ❌ Could not build the model: {e}",
+        ))
         return None, 1, {}
 
 
@@ -350,7 +356,10 @@ def _export_sequence_onnx(arch, state, base, out_dir, opts, precision, opset, lo
     dev = "cuda" if torch.cuda.is_available() else "cpu"
     prec = "fp32" if precision == "bf16" else precision
     if prec != precision:
-        log(f"   ⚠ {precision.upper()} impossible ici — export en FP32.")
+        log(_translator(opts)(
+            f"   ⚠ {precision.upper()} impossible ici — export en FP32.",
+            f"   ⚠ {precision.upper()} unavailable here — exporting in FP32.",
+        ))
     model = model.to(device=dev, dtype=torch.float32)
     # Not a multiple of 16 on purpose: traces the arch's own reflect-pad branch, so the
     # dynamic graph also accepts sizes that need padding.
@@ -393,8 +402,15 @@ def _export_sequence_onnx(arch, state, base, out_dir, opts, precision, opset, lo
             frames = (lr, hr, lr, hr, lr, lr, lr)
             _export_graph(Recurrent(), frames, rec_p, prec, opts, input_names=names,
                           output_names=["output"], dynamic_axes=axes if dyn else None, **kw)
-            log(f"  ✅ {os.path.basename(seed_p)}  (1re frame de chaque scène)")
-            log(f"  ✅ {os.path.basename(rec_p)}  (7 entrées : older/previous LR+HR sortie, current, next, later)")
+            t = _translator(opts)
+            log(t(
+                f"  ✅ {os.path.basename(seed_p)}  (1re frame de chaque scène)",
+                f"  ✅ {os.path.basename(seed_p)}  (1st frame of each scene)",
+            ))
+            log(t(
+                f"  ✅ {os.path.basename(rec_p)}  (7 entrées : older/previous LR+HR sortie, current, next, later)",
+                f"  ✅ {os.path.basename(rec_p)}  (7 inputs: older/previous LR+HR output, current, next, later)",
+            ))
             shapes = {n: tuple(f.shape) for n, f in zip(names, frames)}
             sy, sx = hr.shape[-2] // h, hr.shape[-1] // w
             alternate = {n: (1, 3, 72 * sy, 96 * sx) if "_hr" in n else (1, 3, 72, 96)
@@ -408,8 +424,12 @@ def _export_sequence_onnx(arch, state, base, out_dir, opts, precision, opset, lo
                       input_names=["input"], output_names=["output"],
                       dynamic_axes={"input": {2: "height", 3: "width"},
                                     "output": {2: "out_height", 3: "out_width"}} if dyn else None)
-        log(f"  ✅ {os.path.basename(p)}  (entrée 1x{clip * 3}xHxW = {clip} frames empilées, "
-            f"sortie = frame centrale — format vs-mlrt / VapourKit)")
+        log(_translator(opts)(
+            f"  ✅ {os.path.basename(p)}  (entrée 1x{clip * 3}xHxW = {clip} frames empilées, "
+            f"sortie = frame centrale — format vs-mlrt / VapourKit)",
+            f"  ✅ {os.path.basename(p)}  (input 1x{clip * 3}xHxW = {clip} stacked frames, "
+            f"output = center frame — vs-mlrt / VapourKit format)",
+        ))
         _check_onnx(p, {"input": tuple(dummy.shape)}, prec, opts, log,
                     alternate={"input": (1, clip * 3, 96, 128)} if dyn else None)
     return True

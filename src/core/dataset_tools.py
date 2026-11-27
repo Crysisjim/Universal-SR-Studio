@@ -179,9 +179,9 @@ class DatasetTools:
                     else:
                         # Si déjà plus petit, on copie juste (ou on resave)
                         img.save(out_path, quality=95)
-                        return f"[COPY] {filename} (Déjà ok)"
+                        return tr(f"[COPY] {filename} (Déjà ok)", f"[COPY] {filename} (Already ok)")
             except Exception as e:
-                return f"[ERREUR] {filename} : {e}"
+                return tr(f"[ERREUR] {filename} : {e}", f"[ERROR] {filename}: {e}")
 
         # Utilisation de ThreadPool pour aller plus vite (IO bound)
         with ThreadPoolExecutor(max_workers=4) as executor:
