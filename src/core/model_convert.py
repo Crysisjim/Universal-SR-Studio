@@ -50,7 +50,8 @@ def _translator(opts):
     return (lambda fr, en: en) if lang == "en" else (lambda fr, en: fr)
 
 
-def _export_size(model, scale, opts, default, log, *, unshuffle_mod=False, align=1, minimum=0, traced_factor=1):
+def _export_size(model, scale, opts, default, log, *, unshuffle_mod=False, align=1, minimum=0,
+                 traced_factor=1, force_static=False):
     """Return (width, height, fixed), whether requested or required by input packing."""
     from math import lcm
     from torch.nn import PixelUnshuffle
@@ -73,7 +74,7 @@ def _export_size(model, scale, opts, default, log, *, unshuffle_mod=False, align
     if size and any(d % multiple for d in size):
         raise ValueError(tr(f"Les dimensions ONNX doivent être multiples de {multiple} pour le pixel-unshuffle.",
                             f"ONNX dimensions must be multiples of {multiple} for pixel-unshuffle."))
-    fixed = bool(size or opts.get("static_shape") or multiple > 1)
+    fixed = bool(size or opts.get("static_shape") or multiple > 1 or force_static)
     if not fixed:
         return default[0], default[1], False
     if size is None:
@@ -183,11 +184,13 @@ def _check_onnx(path, shapes, precision, opts, log, *, alternate=None):
 def _cast_state(state, precision):
     """Return a state dict with floating tensors cast to the requested precision."""
     import torch
-    if precision == "fp16":
-        return {k: (v.half() if v.is_floating_point() else v) for k, v in state.items()}
-    if precision == "bf16":
-        return {k: (v.to(torch.bfloat16) if v.is_floating_point() else v) for k, v in state.items()}
-    return state  # fp32 — unchanged
+    dtype = {"fp16": torch.float16, "bf16": torch.bfloat16}.get(precision)
+    if dtype is None:
+        return state
+    # RD3 reconstructs its fixed resize from these coefficients, which need FP32.
+    keep_fp32 = {"MetaFDATRD3", "pre.MetaResize"} if "MetaFDATRD3" in state else set()
+    return {k: (v.to(dtype) if k not in keep_fp32 and v.is_floating_point() else v)
+            for k, v in state.items()}
 
 
 def _build_model(pth, state, opts, log):
@@ -196,8 +199,9 @@ def _build_model(pth, state, opts, log):
     import torch
     # 1) spandrel — broad architecture coverage (auto-detect from the checkpoint)
     try:
-        if "groups.0.blocks.2.attn.dictionary" in state:  # FDAT-RD: spandrel would take it for FDAT
-            raise RuntimeError("FDAT-RD")
+        if "MetaFDATRD3" in state or "groups.0.blocks.2.attn.dictionary" in state:
+            # FDAT-RD/RD3 have a dedicated loader (and RD3 has export preparation).
+            raise RuntimeError("FDAT-RD / RD3")
         from spandrel import ModelLoader
         try:
             import spandrel_extra_arches
@@ -235,6 +239,8 @@ def _build_model(pth, state, opts, log):
                 _sys.path.insert(0, _tr)
             model, scale, kw = arch_infer.build(arch, state)
             log(f"   arch (traiNNer) : {arch.upper()}  scale={scale}x")
+            if arch == "fdat_rd3":
+                return model.eval(), scale, {"align": model.input_alignment, "force_static": True}
             return model.eval(), scale, {"unshuffle_mod": kw.get("unshuffle_mod", False),
                                          "align": getattr(model, "pad", 1) or 1}
     except Exception as e:
@@ -448,6 +454,9 @@ def _export_image_onnx(model, scale, hints, base, out_dir, opts, precision, opse
                "   ⚠ The ONNX exporter uses FP32 for this BF16 selection."))
         precision = "fp32"
     w, h, fixed = _export_size(model, scale, opts, (64, 64), log, **hints)
+    freeze_for_export = getattr(model, "freeze_for_export", None)
+    if freeze_for_export is not None:
+        freeze_for_export()
     axes = {"input": {0: "b", 2: "h", 3: "w"}, "output": {0: "b", 2: "out_h", 3: "out_w"}}
 
     class FunctionalUnshuffle(Exception):

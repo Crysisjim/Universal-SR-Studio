@@ -285,6 +285,8 @@ def detect_arch_from_state(state_dict: dict) -> Optional[str]:
     matching compact's 'body.0.weight' as a substring).
     All other signatures (prefix/module-name patterns) use substring match.
     """
+    if arch_infer.FDAT_RD3_SIGNATURE <= state_dict.keys():
+        return "fdat_rd3"
     if all(key in state_dict for key in arch_infer.UCAN_SIGNATURE):
         return arch_infer.detect(state_dict)
     lsm_arch = detect_lsm(state_dict)
@@ -1950,7 +1952,7 @@ def _persistent_route(model_path: str) -> str:
     # + the archs rebuilt by arch_infer (HEART/NERVE/WireSR/FDAT-RD/DAT-iLN/WSR/DUAL),
     # which also run in the traiNNer subprocess
     if arch in _TRAINNER_SUBPROCESS_ARCHS | LSM_ARCHS | NTIRE_ARCHS | {
-        "heart", "nerve", "pulse", "wiresr", "fdat_rd", "dat_iln", "wsr", "dual", "spanf3", "ucan", "ucan_l",
+        "heart", "nerve", "pulse", "wiresr", "fdat_rd", "fdat_rd3", "dat_iln", "wsr", "dual", "spanf3", "ucan", "ucan_l",
     }:
         return "trainner"
     return ""
@@ -2683,7 +2685,7 @@ def upscale_image(
             # HEART / NERVE (traiNNer-redux master) : construits par arch_infer.py dans
             # le runner traiNNer — même chemin qu'en mode portable, une seule implémentation.
             if detected_arch in LSM_ARCHS | NTIRE_ARCHS | {
-                "heart", "nerve", "pulse", "wiresr", "fdat_rd", "dat_iln", "wsr", "dual", "spanf3", "ucan", "ucan_l",
+                "heart", "nerve", "pulse", "wiresr", "fdat_rd", "fdat_rd3", "dat_iln", "wsr", "dual", "spanf3", "ucan", "ucan_l",
             }:
                 log(tr(
                     f"{detected_arch.upper()} détecté → subprocess traiNNer (arch_infer)...",

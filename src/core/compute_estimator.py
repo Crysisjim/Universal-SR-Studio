@@ -606,7 +606,7 @@ def estimate_vram(
 ) -> float:
     """Estimate peak VRAM (GB), as the training log shows it (torch reserved memory).
 
-    FDAT-RD: measured model (FDAT_RD_GEN). Other archs: base * (batch/4) *
+    FDAT-RD/RD3: generator calibration (FDAT_RD_GEN). Other archs: base * (batch/4) *
     (patch/64)^1.5. losses / discs (engine type names) then add their measured cost
     (LOSS_COST / DISC_COST) relative to the losses the arch was calibrated with;
     losses=None = the calibration losses."""
@@ -615,7 +615,7 @@ def estimate_vram(
     a = str(architecture).lower()
     hr = max(8, patch_size) * max(1, scale)
     if a in FDAT_RD_GEN:
-        full = not unshuffle_mod and scale < 3
+        full = a in FDAT_RD_FULLRES_TIME and not unshuffle_mod and scale < 3
         eff = _gen_patch(a, patch_size, scale, unshuffle_mod)
         px = (eff / 60.0) ** 2 if full else (eff / 120.0) ** 2
         gen = FDAT_RD_GEN[a][0] * (bf * px) ** _ACT_EXP
@@ -679,6 +679,11 @@ FDAT_RD_GEN = {
     "fdat_rd_small": (2.85, 0.228),
     "fdat_rd_medium": (3.67, 0.385),
     "fdat_rd_large": (4.20, 1.514),
+    # FDAT-RD3 training estimates from short generator-only Pascal FP32 runs (LQ 120).
+    # Small/medium use batch 4. Large is projected from batch 2 (3.52 GB, 1.10 s).
+    "fdat_rd3_small": (2.31, 0.554),
+    "fdat_rd3_medium": (3.11, 0.737),
+    "fdat_rd3_large": (6.50, 2.200),
 }
 # Without pixel-unshuffle (unshuffle_mod: false, the engine default) the body runs at the
 # full LQ resolution, padded to a multiple of 30: LQ 64 -> 90, LQ 96 -> 120. The
@@ -746,7 +751,7 @@ LDL_GEN_TIME_SHARE = 0.66   # fdat_rd_medium: 0.256 s of 0.385 s generator time
 _CALIB_LOSSES_REAL = ("ldlloss", "perceptualanimeloss")   # 2026-10-26/29 real runs
 _CALIB_LOSSES_GENERIC = ("perceptualloss",)               # older community figures
 _REAL_CALIBRATED = {"nerve", "pulse", "pulse_fast", "heart", "wiresr", "fdat_rd_small", "fdat_rd_medium",
-                    "fdat_rd_large"}
+                    "fdat_rd_large", "fdat_rd3_small", "fdat_rd3_medium", "fdat_rd3_large"}
 _LOSS_ALIASES = {
     # perceptualfp16loss = the same VGG-19 (bench: same cost), criteria included
     "vggperceptualloss": "perceptualloss", "perceptualfp16loss": "perceptualloss",
@@ -784,8 +789,11 @@ def _gen_patch(architecture, patch_size: int, scale: int, unshuffle_mod: bool = 
     """Patch the generator really runs on. FDAT-RD pads its input to a multiple of 60
     (2x unshuffle, 120 in 1x, else 30): LQ 64, 96 and 120 all run at 120, LQ 128 at 180
     (bench 2026-10-29: same speed and VRAM for 64/96/120, x3 slower at 128). Without
-    unshuffle the multiple is 30 (LQ 64 -> 90)."""
-    if str(architecture).lower().startswith("fdat_rd"):
+    unshuffle the multiple is 30 (LQ 64 -> 90). Both RD3 stems use 60."""
+    name = str(architecture).lower()
+    if name.startswith("fdat_rd3_"):
+        return -(-max(1, patch_size) // 60) * 60
+    if name.startswith("fdat_rd"):
         try:
             from src.core.descriptions import fdat_rd_patch_multiple
             m = fdat_rd_patch_multiple(scale, unshuffle_mod)
@@ -975,7 +983,7 @@ def estimate_training_time(
         # Measured time model: fixed + generator (padded patch) + losses (HR pixels).
         eff = _gen_patch(a, patch_size, scale, unshuffle_mod)
         hr = max(8, patch_size) * max(1, scale)
-        if not unshuffle_mod and scale < 3:
+        if a in FDAT_RD_FULLRES_TIME and not unshuffle_mod and scale < 3:
             t_gen = FDAT_RD_GEN[a][1] * bf * (eff / 60.0) ** 2 * FDAT_RD_FULLRES_TIME[a]
         else:
             t_gen = FDAT_RD_GEN[a][1] * bf * (eff / 120.0) ** 2

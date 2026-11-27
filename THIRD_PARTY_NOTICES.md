@@ -38,6 +38,7 @@ Licenses were checked against each upstream repository (October 2026).
 | `nextsrgan_disc_arch.py` | PyTorch port of [NeXtSRGAN](https://github.com/PomKlementieff/NeXtSRGAN)'s discriminator (paper: Klementieff, Kim & Han, The Visual Computer 2024) | upstream repository has no license file and is unmaintained; credited here |
 | `wiresr_arch.py` | WireSR — CF2lter ("1x_Wired"; source from the author's Google Drive) | Included **with the author's permission** (granted 2026-10-26; no license file published upstream) — `licenses/WireSR-PERMISSION.txt` (the 1x_Wired weights stay CC BY-NC-SA 4.0, not bundled) |
 | `fdat_rd_arch.py` | [FDAT-RD](https://github.com/stinkybread/FDAT-RD) — stinkybread, based on FDAT (MIT) | **supposed MIT** (the repository has no LICENSE file yet) — `licenses/FDAT-RD-MIT.txt` |
+| `fdat_rd3_arch.py` | [FDAT-RD3](https://github.com/stinkybread/FDAT-RD3) — stinkybread, based on FDAT (MIT) | **supposed MIT** (the repository has no LICENSE file yet) — `licenses/FDAT-RD-MIT.txt` |
 
 ## Other bundled code
 

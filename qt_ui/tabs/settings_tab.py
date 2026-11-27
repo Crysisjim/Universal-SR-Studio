@@ -1218,6 +1218,7 @@ class SettingsTab(QWidget):
             ("CF2lter", "", tr("WireSR (« 1x_Wired ») — anti-crénelage / traits fins, inclus avec son accord",
                                "WireSR (“1x_Wired”) — anti-aliasing / thin lines, included with his permission")),
             ("stinkybread", "https://github.com/stinkybread/FDAT-RD", tr("FDAT-RD — FDAT pour l'anime", "FDAT-RD — FDAT for anime")),
+            ("stinkybread", "https://github.com/stinkybread/FDAT-RD3", tr("FDAT-RD3 — FDAT pour l'anime", "FDAT-RD3 — FDAT for anime")),
             ("Phhofm", "https://github.com/Phhofm", "ParagonSR · ParagonSR2 · AetherNet · HEART · NERVE · PULSE"),
             ("XiaomiMM · WMESR", "https://github.com/Amazingren/NTIRE2026_ESR", "SPANV2 · DWMamba — NTIRE 2026 Efficient Super-Resolution"),
             ("Cao Thien Tan et al.", "https://github.com/hokiyoshi/UCAN", "UCAN (CVPR 2026)"),
