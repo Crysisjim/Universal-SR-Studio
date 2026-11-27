@@ -34,11 +34,20 @@ new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
   **"Update now"**: it fetches the tested engine, PyTorch and Triton (~2.5 GB). Datasets,
   experiments and models are kept.
 - Until then, TraiNNer-Redux training is refused with the fix instead of crashing mid-run.
+- The engine update sets the app's own engine patches aside (`git stash`) first: git refused to switch versions on an engine patched by v2.6.0.
 - **App update check**: new releases are checked on GitHub. Settings → Language & Notif.:
   on / off, frequency (every start, daily, weekly, monthly), "Check now", "Skip this
   version".
 
-### 3. New tools
+### 3. New architectures
+- **UCAN** (CVPR 2026, `ucan`, `ucan_l`): convolution + window attention for lightweight SR. Official x2 / x3 / x4 weights load in Quick Upscale; runs on GTX 10xx through PyTorch's attention.
+- **LSM** (CVPR 2026 Findings, `lsm_light`, `lsm_s`, `lsm`): linear recurrent network with semantic modulation, pure PyTorch. Official weights give the reference output exactly.
+- **SPANV2** (`spanv2`, `spanv2_f48`): the NTIRE 2026 Efficient SR winner, a SPAN with a learned attention projection. Very small: it needs long training.
+- **DWMamba** (`dwmamba`): wavelet split, Mamba on the low frequencies, CNN on the high ones (NTIRE 2026). Uses the bundled Mamba kernel, GTX 10xx included; deterministic at inference.
+- **PULSE** (Phhofm).
+- ParagonSR2 Ultimate no longer crashes at build time on GTX 10xx.
+
+### 4. New tools
 - **Descale / native resolution** (Tools): getnative-style error curve over a height range
   for bilinear, bicubic (Catmull-Rom, Mitchell, Hermite, sharp), lanczos and spline kernels,
   best candidates, and folder descale to the chosen height / kernel.
@@ -53,14 +62,17 @@ new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
   level, CUDA graph on static shapes, TensorRT timing and engine caches, FP16 with FP16
   inputs / outputs, and a warning when an FP16 export outputs black / NaN images.
 
-### 4. Configuration
+### 5. Configuration
+- **Fixed OTF** mode (Degradations tab): every enabled degradation is applied to every image with one exact value, with no randomness at all (Redux and NeoSR). The same HR always gives the same LQ; only the noise pattern varies when noise is on. No LQ folder to store.
+- **LMDB datasets now work with TraiNNer-Redux** (paired, OTF, validation), read from the Tools → LMDB Creator output. One `.lmdb` per role.
+- **Adaptive D**: threshold and smoothing settings next to the checkbox. The smoothed GAN loss now starts at the first value, so D is no longer paused for its first ~50 iterations after the GAN start or a resume.
 - **Config alerts**: effective batch < 32, perceptual weight > 0.05 with GAN, OTF JPEG
   quality < 40, MS-SSIM in a pure L1 / PSNR phase, light architecture with OTF.
 - The degradation preview uses the config scale (it was always 4x).
 - The ParagonSR family is in the French architecture list too.
 - The "Perceptual FP16" option writes `perceptualloss` (merged upstream).
 
-### 5. Interface
+### 6. Interface
 - Logs and messages translated in the English interface (Quick Upscale, converter, dataset
   tools, `[Custom Deg]`, `[Loss Phase]`, `[CONFIG]`, engine patches…).
 
@@ -100,11 +112,20 @@ et export.
   expériences et modèles sont conservés.
 - En attendant, un entraînement TraiNNer-Redux est refusé avec la marche à suivre, au lieu
   de planter en cours de route.
+- La mise à jour du moteur met d'abord de côté les patchs de l'app (`git stash`) : git refusait de changer de version sur un moteur patché par la v2.6.0.
 - **Vérification des mises à jour de l'app** sur GitHub. Réglages → Langue & Notif. :
   activée ou non, fréquence (chaque démarrage, jour, semaine, mois), « Vérifier
   maintenant », « Ignorer cette version ».
 
-### 3. Nouveaux outils
+### 3. Nouvelles architectures
+- **UCAN** (CVPR 2026, `ucan`, `ucan_l`) : convolution + attention fenêtrée pour la SR légère. Les poids officiels x2 / x3 / x4 se chargent dans Quick Upscale ; tourne sur GTX 10xx via l'attention de PyTorch.
+- **LSM** (CVPR 2026 Findings, `lsm_light`, `lsm_s`, `lsm`) : réseau récurrent linéaire à modulation sémantique, en PyTorch pur. Les poids officiels donnent exactement la sortie de référence.
+- **SPANV2** (`spanv2`, `spanv2_f48`) : le vainqueur du NTIRE 2026 Efficient SR, un SPAN à projection d'attention apprise. Très petit : il demande un long entraînement.
+- **DWMamba** (`dwmamba`) : séparation en ondelettes, Mamba sur les basses fréquences, CNN sur les hautes (NTIRE 2026). Utilise le kernel Mamba embarqué, GTX 10xx comprises ; déterministe à l'inférence.
+- **PULSE** (Phhofm).
+- ParagonSR2 Ultimate ne plante plus à la construction sur GTX 10xx.
+
+### 4. Nouveaux outils
 - **Descale / résolution native** (Outils) : courbe d'erreur façon getnative sur une plage de
   hauteurs pour les noyaux bilinear, bicubic (Catmull-Rom, Mitchell, Hermite, sharp),
   lanczos et spline, meilleurs candidats, descale d'un dossier à la hauteur / au noyau
@@ -122,14 +143,17 @@ et export.
   moteurs), FP16 avec entrées / sorties FP16, et alerte quand un export FP16 sort des images
   noires / NaN.
 
-### 4. Configuration
+### 5. Configuration
+- Mode **OTF fixe** (onglet Dégradations) : chaque dégradation activée s'applique à chaque image avec une seule valeur exacte, sans aucun hasard (Redux et NeoSR). La même image HR donne toujours la même LQ ; seul le motif du bruit varie quand le bruit est actif. Pas de dossier LQ à stocker.
+- **Les datasets LMDB fonctionnent avec TraiNNer-Redux** (apparié, OTF, validation), lus depuis Outils → Créateur LMDB. Une base `.lmdb` par rôle.
+- **Adaptive D** : réglages de seuil et de lissage à côté de la case. La moyenne de la perte GAN démarre à la première valeur : D n'est plus en pause pendant ~50 itérations après le départ du GAN ou une reprise.
 - **Alertes de config** : batch effectif < 32, perceptuelle > 0,05 avec GAN, qualité JPEG
   OTF < 40, MS-SSIM en phase L1 / PSNR pure, archi légère en OTF.
 - L'aperçu des dégradations utilise le scale de la config (il était toujours en 4x).
 - La famille ParagonSR apparaît aussi dans la liste française des archis.
 - L'option « Perceptual FP16 » écrit `perceptualloss` (fusionnée upstream).
 
-### 5. Interface
+### 6. Interface
 - Logs et messages traduits dans l'interface anglaise (Quick Upscale, convertisseur, outils
   dataset, `[Custom Deg]`, `[Loss Phase]`, `[CONFIG]`, patchs moteur…).
 
