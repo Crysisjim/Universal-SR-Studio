@@ -59,6 +59,22 @@ class SPANV2_ESR(nn.Module):
         self.depthwise_conv = nn.Conv2d(cat_channels, cat_channels, 3, padding=1, groups=cat_channels, bias=bias)
         self.pointwise_conv = nn.Conv2d(cat_channels, num_out_ch * scale ** 2, 1, bias=bias)
         self.depth_to_space = nn.PixelShuffle(scale)
+        # Training from scratch (USRS): the challenge release only ships reparameterized
+        # inference weights, so the tail had no identity path at init and the output
+        # started as noise (PSNR stuck near 9 dB). Start as a nearest-neighbour upscale:
+        # the near channels pass straight through, the feature channels start at zero.
+        # Loading any checkpoint overwrites this init, so pretrained weights are unchanged.
+        if num_in_ch == num_out_ch:
+            with torch.no_grad():
+                self.depthwise_conv.weight[:near_channels].zero_()
+                self.depthwise_conv.weight[:near_channels, 0, 1, 1] = 1.0
+                if self.depthwise_conv.bias is not None:
+                    self.depthwise_conv.bias[:near_channels].zero_()
+                self.pointwise_conv.weight.zero_()
+                for c in range(num_out_ch * scale ** 2):
+                    self.pointwise_conv.weight[c, c, 0, 0] = 1.0
+                if self.pointwise_conv.bias is not None:
+                    self.pointwise_conv.bias.zero_()
 
     def forward(self, x):
         near = self.conv_near(x)
