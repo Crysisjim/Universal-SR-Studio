@@ -1421,8 +1421,12 @@ ENGINE_PATCHES: list[dict] = [
         "description": "compile_losses: skipped below sm_70 (Inductor GPUTooOldForTriton on Pascal).",
     },
     # Adaptive D warm start. The smoothed l_g_gan starts at 0 (and again after a resume,
-    # it is not saved): while it climbs from 0, "ema rises above ema × threshold" is true
-    # at every step, so D stayed paused for thousands of iterations after the GAN start.
+    # it is not saved): while it climbs from 0, "ema rises above ema × threshold" is true,
+    # so D was paused for the first ~ln(1 + (thr-1)/(1-decay)) / (1-decay) iterations
+    # (~49 at the defaults 1.02 / 0.999) after the GAN start and after each resume.
+    # Small, but needless. Note: once warm, the defaults only pause D when the GAN loss
+    # jumps ~21x in one step (L > old × (1 + (thr-1)/(1-decay))); a lower decay (e.g.
+    # 0.99 -> 3x) is what makes adaptive_d actually act.
     # Start the EMA at the first GAN loss instead. adaptive_d already disables the CUDA
     # graph, so the bool() sync is fine.
     {
