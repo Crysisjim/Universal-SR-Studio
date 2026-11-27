@@ -215,6 +215,11 @@ ARCH_MULTIPLIER = {
     # Estimate, not a real-training run yet.
     "pulse": 150.0,
     "pulse_fast": 182.0,
+    # LSM estimates: Pascal FP32 generator timings at x2, batch 1, 64px
+    # (~195/267/334 ms), extrapolated to batch 4 with overhead for a training step.
+    "lsm_light": 5.5,
+    "lsm_s": 4.1,
+    "lsm": 3.3,
     "heart": 2.94,           # patch 64 (96 does not fit 11 GB): 0.470 -> 0.63 it/s
     "wiresr": 11.7,          # patch 96, scale 2: 1.242 -> 1.66 it/s
     "fdat_rd_small": 14.6,   # patch 96, unshuffle: 1.555 -> 2.08 it/s
@@ -396,6 +401,11 @@ ARCH_BASE_VRAM = {
     # the loss networks + OTF buffers that dominate NERVE's 5.4 GB peak stay.
     "pulse": 2.6,
     "pulse_fast": 2.5,
+    # LSM estimates: extrapolate the activations to batch 4 from x2/64px
+    # generator peaks of ~0.63/2.04/2.70 GiB, keeping fixed buffers once.
+    "lsm_light": 2.4,
+    "lsm_s": 7.8,
+    "lsm": 10.3,
     "heart": 9.5,            # 9.51 GB at patch 64
     "wiresr": 4.4,           # 8.10 GB at patch 96
     "fdat_rd_small": 3.9,    # 7.25 GB at patch 96

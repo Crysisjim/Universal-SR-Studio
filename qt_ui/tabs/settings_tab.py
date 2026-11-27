@@ -1211,6 +1211,7 @@ class SettingsTab(QWidget):
                                "WireSR (“1x_Wired”) — anti-aliasing / thin lines, included with his permission")),
             ("stinkybread", "https://github.com/stinkybread/FDAT-RD", tr("FDAT-RD — FDAT pour l'anime", "FDAT-RD — FDAT for anime")),
             ("Phhofm", "https://github.com/Phhofm", "ParagonSR · ParagonSR2 · AetherNet · HEART · NERVE · PULSE"),
+            ("Mingyu Choi et al.", "https://github.com/MingyuChoi-run/LSM", "LSM-light · LSM-S · LSM"),
             ("Kim2091", "https://github.com/Kim2091", "TFDAT v2"),
             ("Rift73", "https://github.com/Rift73", "WSR · DUAL"),
             ("enhancr", "https://github.com/enhancr/figsr", "FIGSR")],
