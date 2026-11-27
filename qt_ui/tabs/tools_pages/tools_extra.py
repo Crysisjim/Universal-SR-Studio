@@ -80,7 +80,10 @@ class HistoryPage(QWidget):
         self._row_checks = []  # (QCheckBox, training_id)
         self.table = QTableWidget()
         self.table.setColumnCount(10)
-        self.table.setHorizontalHeaderLabels(["☑", tr("Nom", "Name"), "Arch", "Iter", "PSNR", tr("Vitesse", "Speed"), tr("Durée", "Duration"), tr("Date", "Date"), "Status", ""])
+        self.table.setHorizontalHeaderLabels(["☑", tr("Nom", "Name"), "Arch", "Iter", "PSNR", tr("Vitesse", "Speed"), tr("Durée", "Duration"), tr("Date", "Date"), tr(
+            "Statut",
+            "Status",
+        ), ""])
         self.table.verticalHeader().setVisible(False)
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -103,7 +106,10 @@ class HistoryPage(QWidget):
         try:
             from src.core.training_history import get_recent_trainings, format_duration, format_timestamp
         except Exception as e:
-            self.table.setRowCount(1); self.table.setItem(0, 0, QTableWidgetItem(f"Backend indisponible : {e}")); return
+            self.table.setRowCount(1); self.table.setItem(0, 0, QTableWidgetItem(tr(
+                f"Backend indisponible : {e}",
+                f"Backend unavailable: {e}",
+            ))); return
         trainings = get_recent_trainings(limit=200)
         self._row_checks = []
         self.table.setRowCount(len(trainings))
@@ -300,11 +306,11 @@ class LMDBPage(QWidget):
         self.dst = _row(self, g, 1, tr("Sortie (.lmdb) :", "Output (.lmdb):"), folder=True)
         self.dst.setToolTip(tr("Chemin de la base LMDB à créer (l'extension .lmdb est ajoutée si absente).", "Path of the LMDB database to create (.lmdb extension added if missing)."))
         r = QHBoxLayout(); v.addLayout(r)
-        self.btn = QPushButton("▶ START"); self.btn.clicked.connect(self._start)
+        self.btn = QPushButton(tr("▶ DÉMARRER", "▶ START")); self.btn.clicked.connect(self._start)
         self.btn.setToolTip(tr("Crée une base LMDB à partir des images : lecture du dataset bien plus rapide\n"
                             "pendant l'entraînement (utile pour les gros datasets / disques lents).", "Creates an LMDB database from the images: much faster dataset reads\nduring training (useful for large datasets / slow disks)."))
         self.btn.setStyleSheet('background:#27ae60;color:#fff;border-radius:6px;padding:6px;'); r.addWidget(self.btn, 1)
-        self.btn_stop = QPushButton("⏹ STOP"); self.btn_stop.setObjectName("warn"); self.btn_stop.setEnabled(False)
+        self.btn_stop = QPushButton(tr("⏹ ARRÊTER", "⏹ STOP")); self.btn_stop.setObjectName("warn"); self.btn_stop.setEnabled(False)
         self.btn_stop.setToolTip(tr("Interrompt la création de la base LMDB.", "Aborts the LMDB database creation."))
         self.btn_stop.clicked.connect(self._stop); r.addWidget(self.btn_stop)
         from qt_ui.widgets import same_height; same_height(self.btn, self.btn_stop)
@@ -328,9 +334,9 @@ class LMDBPage(QWidget):
             return
         src, dst = self.src.text().strip(), self.dst.text().strip()
         if not os.path.isdir(src):
-            self.log.setPlainText("❌ Source invalide."); return
+            self.log.setPlainText(tr("❌ Source invalide.", "❌ Invalid source.")); return
         if not dst:
-            self.log.setPlainText("❌ Sortie requise."); return
+            self.log.setPlainText(tr("❌ Sortie requise.", "❌ Output path required.")); return
         if not dst.endswith(".lmdb"):
             dst += ".lmdb"; self.dst.setText(dst)
         import tempfile
@@ -605,14 +611,22 @@ class BenchmarkPage(QWidget):
             r = QHBoxLayout(); lb = QLabel(text); lb.setFixedWidth(170); r.addWidget(lb); r.addWidget(w)
             r.addStretch(1); v.addLayout(r); return w
 
-        self.engine = QComboBox(); self.engine.addItems(["Redux", "NeoSR", tr("Les deux", "Both")]); self.engine.setFixedWidth(140)
+        self.engine = QComboBox()
+        self.engine.addItem("Redux", "redux")
+        self.engine.addItem("NeoSR", "neosr")
+        self.engine.addItem(tr("Les deux", "Both"), "both")
+        self.engine.setFixedWidth(140)
         self.engine.setToolTip(tr("Moteur d'entraînement sur lequel mesurer les architectures.", "Training engine on which to benchmark the architectures."))
-        _lab("Moteur :", self.engine)
-        self.btype = QComboBox(); self.btype.addItems(["Architectures", "Features", "Arch + Features"]); self.btype.setFixedWidth(160)
+        _lab(tr("Moteur :", "Engine:"), self.engine)
+        self.btype = QComboBox()
+        self.btype.addItem("Architectures", "arch")
+        self.btype.addItem(tr("Fonctionnalités", "Features"), "feature")
+        self.btype.addItem(tr("Arch. + fonctionnalités", "Arch + Features"), "both")
+        self.btype.setFixedWidth(160)
         self.btype.setToolTip(tr("Architectures : compare des réseaux différents.\n"
                               "Features : compare des options (AMP, compile…) sur une même arch.\n"
                               "Arch + Features : combine les deux.", "Architectures: compares different networks.\nFeatures: compares options (AMP, compile…) on the same arch.\nArch + Features: combines both."))
-        _lab("Type de benchmark :", self.btype)
+        _lab(tr("Type de benchmark :", "Benchmark type:"), self.btype)
         self.niter = QLineEdit(str(settings.get("bench_n_iter", "2500"))); self.niter.setFixedWidth(90)
         self.niter.setToolTip(tr("Nombre d'itérations d'entraînement par test. Plus élevé = mesure de\n"
                               "vitesse plus fiable, mais benchmark plus long. 2000–3000 suffit en général.", "Number of training iterations per test. Higher = more reliable\nspeed measurement, but longer benchmark. 2000–3000 is usually enough."))
@@ -620,7 +634,7 @@ class BenchmarkPage(QWidget):
         self.tout = QLineEdit(str(settings.get("bench_timeout", "3600"))); self.tout.setFixedWidth(90)
         self.tout.setToolTip(tr("Temps maximum (secondes) accordé à chaque test avant abandon.\n"
                              "Évite qu'une architecture trop lourde bloque tout le benchmark.", "Maximum time (seconds) allowed for each test before giving up.\nPrevents a too-heavy architecture from blocking the whole benchmark."))
-        _lab("Timeout (s) / test :", self.tout)
+        _lab(tr("Timeout (s) / test :", "Timeout (s) / test:"), self.tout)
 
         mrow = QHBoxLayout(); ml = QLabel(tr("Modes précision :", "Precision modes:")); ml.setFixedWidth(170); mrow.addWidget(ml)
         self.m_normal = QCheckBox("normal"); self.m_normal.setChecked(True)
@@ -638,7 +652,7 @@ class BenchmarkPage(QWidget):
                               "Laisse vide pour tester TOUTES les architectures disponibles.", "List of architectures to test, comma-separated.\nLeave empty to test ALL available architectures."))
         _lab(tr("Tests ciblés :", "Targeted tests:"), self.archs)
         _sc = QLabel(tr("fixée par chaque test du backend", "set by each backend test")); _sc.setStyleSheet("color:#888;")
-        _lab("Scale :", _sc)
+        _lab(tr("Échelle :", "Scale:"), _sc)
         self.train = self._prow(v, "Dataset train GT :", settings.get("bench_train_gt", ""), folder=True)
         self.vgt = self._prow(v, "Val GT (optionnel) :", "", folder=True)
         self.vlq = self._prow(v, "Val LQ (optionnel) :", "", folder=True)
@@ -671,7 +685,7 @@ class BenchmarkPage(QWidget):
             'QPushButton:pressed{background:#1e8449; padding-top:10px;}'
             'QPushButton:disabled{background:#3a4a40; color:#8aa;}')
         self.btn.clicked.connect(self._run); br.addWidget(self.btn)
-        self.btn_stop = QPushButton("⏹ Stop"); self.btn_stop.setEnabled(False); self.btn_stop.setFixedWidth(90)
+        self.btn_stop = QPushButton(tr("⏹ Arrêter", "⏹ Stop")); self.btn_stop.setEnabled(False); self.btn_stop.setFixedWidth(90)
         self.btn_stop.setToolTip(tr("Arrête le benchmark immédiatement : le test en cours et ses entraînements sont interrompus.",
                                     "Stops the benchmark now: the running test and its trainings are interrupted."))
         self.btn_stop.setStyleSheet(
@@ -691,18 +705,18 @@ class BenchmarkPage(QWidget):
         self.log = QPlainTextEdit(); self.log.setReadOnly(True); self.log.setFont(QFont("Consolas", 10)); root.addWidget(self.log, 1)
 
     def _sync_support(self, *_):
-        e = self.engine.currentText(); t = self.btype.currentText()
-        redux = e == "Redux" or e in ("Les deux", "Both")
-        arch = t != "Features"
-        feature = t != "Architectures"
+        e = self.engine.currentData(); t = self.btype.currentData()
+        redux = e in ("redux", "both")
+        arch = t != "feature"
+        feature = t != "arch"
         # B55: only the Redux backends know --reset
         self.reset_state.setEnabled(redux)
         self.reset_state.setToolTip(tr("Ignore tout checkpoint existant et relance chaque test depuis l'itération 0."
-                                       + ("" if e == "Redux" else " (Redux uniquement)"),
+                                       + ("" if e == "redux" else " (Redux uniquement)"),
                                        "Ignores any existing checkpoint and restarts each test from iteration 0."
-                                       + ("" if e == "Redux" else " (Redux only)")))
+                                       + ("" if e == "redux" else " (Redux only)")))
         # B56: Redux + Features has no upscale test
-        only_rf = e == "Redux" and t == "Features"
+        only_rf = e == "redux" and t == "feature"
         self.no_upscale.setEnabled(not only_rf)
         # B54: the precision modes drive the Architectures backends only
         for c in (self.m_normal, self.m_fp16, self.m_bf16, self.m_tf32):
@@ -714,7 +728,10 @@ class BenchmarkPage(QWidget):
         b = QPushButton("…"); b.setObjectName("ghost"); b.setFixedWidth(40)
 
         def pick():
-            p = QFileDialog.getExistingDirectory(self, label) if folder else QFileDialog.getOpenFileName(self, label, "", "Images (*.png *.jpg *.jpeg);;Tous (*.*)")[0]
+            p = QFileDialog.getExistingDirectory(self, label) if folder else QFileDialog.getOpenFileName(self, label, "", tr(
+                "Images (*.png *.jpg *.jpeg);;Tous (*.*)",
+                "Images (*.png *.jpg *.jpeg);;All (*.*)",
+            ))[0]
             if p:
                 e.setText(p)
         b.clicked.connect(pick); r.addWidget(b); layout.addLayout(r)
@@ -730,11 +747,10 @@ class BenchmarkPage(QWidget):
         return sys.executable, str(root / "src" / "core" / "benchmark_runner.py")
 
     def _build_cmds(self, python, script, list_only=False):
-        engine_sel = self.engine.currentText()       # "Redux" | "NeoSR" | "Les deux"/"Both"
-        type_sel = self.btype.currentText()           # "Architectures" | "Features" | "Arch + Features"
-        engines = ["redux", "neosr"] if engine_sel in ("Les deux", "Both") else [engine_sel.lower()]
-        btypes = (["arch", "feature"] if "+" in type_sel else
-                  ["feature"] if type_sel.lower().startswith(("feature", "features")) else ["arch"])
+        engine_sel = self.engine.currentData()       # "redux" | "neosr" | "both"
+        type_sel = self.btype.currentData()
+        engines = ["redux", "neosr"] if engine_sel == "both" else [engine_sel]
+        btypes = ["arch", "feature"] if type_sel == "both" else [type_sel]
         if list_only:
             # B57: every selected engine x type, not only the first one
             return [[python, script, "--engine", e, "--type", b, "--list"] for e in engines for b in btypes]
@@ -829,7 +845,7 @@ class BenchmarkPage(QWidget):
             self.log.appendPlainText(tr(f"[Benchmark] {len(self._cmds)} phase(s) à exécuter successivement.\n",
                                          f"[Benchmark] {len(self._cmds)} phase(s) to run sequentially.\n"))
         self.btn.setEnabled(False); self.btn.setText("Benchmark…")
-        self.btn_stop.setEnabled(True); self.btn_stop.setText("⏹ Stop")
+        self.btn_stop.setEnabled(True); self.btn_stop.setText(tr("⏹ Arrêter", "⏹ Stop"))
         self._bench_ok = True
         self.toolProgress.emit(0)
         self._run_next_cmd()
@@ -891,6 +907,6 @@ class BenchmarkPage(QWidget):
 
     def _finish(self):
         self.btn.setEnabled(True); self.btn.setText(tr("▶ Lancer le Benchmark", "▶ Run Benchmark"))
-        self.btn_stop.setEnabled(False); self.btn_stop.setText("⏹ Stop")
+        self.btn_stop.setEnabled(False); self.btn_stop.setText(tr("⏹ Arrêter", "⏹ Stop"))
         self._stop = None; self._cmd_proc = None
         self.toolFinished.emit(getattr(self, "_bench_ok", True))

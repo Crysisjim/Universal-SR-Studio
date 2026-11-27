@@ -10,6 +10,11 @@ import math
 import random
 from typing import Tuple
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 try:
     from PIL import Image, ImageFilter
     PIL_AVAILABLE = True
@@ -886,7 +891,10 @@ def _apply_stage_blur(img, deg, stage):
     betag_range = _parse_range(deg.get(f"betag_range{suf}", "[0.5, 4]"), (0.5, 4))
     betap_range = _parse_range(deg.get(f"betap_range{suf}", "[1, 2]"), (1, 2))
     kernel, ktype = _random_mixed_kernel(ks, sigma_range, betag_range, betap_range)
-    return apply_kernel_pil(img, kernel), f"Blur{stage} {ktype} ks={ks} sigma~U{sigma_range}"
+    return apply_kernel_pil(img, kernel), tr(
+        f"Flou{stage} {ktype} noyau={ks} sigma~U{sigma_range}",
+        f"Blur{stage} {ktype} ks={ks} sigma~U{sigma_range}",
+    )
 
 
 def _apply_stage_resize(img, deg, stage, ori_size, scale):
@@ -914,7 +922,10 @@ def _apply_stage_resize(img, deg, stage, ori_size, scale):
         ori_w, ori_h = ori_size
         nw = max(1, round(ori_w / scale * factor))
         nh = max(1, round(ori_h / scale * factor))
-    return img.resize((nw, nh), mode), f"Resize{stage} {updown} x{factor:.2f} → {nw}x{nh}"
+    return img.resize((nw, nh), mode), tr(
+        f"Redimensionnement{stage} {updown} x{factor:.2f} → {nw}x{nh}",
+        f"Resize{stage} {updown} x{factor:.2f} → {nw}x{nh}",
+    )
 
 
 def _apply_stage_noise(img, deg, stage):
@@ -925,10 +936,16 @@ def _apply_stage_noise(img, deg, stage):
     if random.random() < float(deg.get(f"gaussian_noise_prob{suf}", 0.0)):
         default_range = (1, 30) if stage == 1 else (1, 25)
         noise_range = _parse_range(deg.get(f"noise_range{suf}", str(list(default_range))), default_range)
-        return apply_noise(img, noise_range, gray_prob), f"Noise{stage} gauss sigma~U{noise_range}"
+        return apply_noise(img, noise_range, gray_prob), tr(
+            f"Bruit{stage} gaussien sigma~U{noise_range}",
+            f"Noise{stage} gauss sigma~U{noise_range}",
+        )
     default_range = (0.05, 2.0) if stage == 1 else (0.05, 2.5)
     poisson_range = _parse_range(deg.get(f"poisson_scale_range{suf}", str(list(default_range))), default_range)
-    return apply_poisson_noise(img, poisson_range, gray_prob), f"Noise{stage} poisson scale~U{poisson_range}"
+    return apply_poisson_noise(img, poisson_range, gray_prob), tr(
+        f"Bruit{stage} Poisson échelle~U{poisson_range}",
+        f"Noise{stage} poisson scale~U{poisson_range}",
+    )
 
 
 def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
@@ -946,7 +963,7 @@ def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
     Returns (lq_image, applied_steps_log).
     """
     if not PIL_AVAILABLE:
-        return img, ["PIL not available"]
+        return img, [tr("PIL indisponible", "PIL not available")]
     if img.mode != "RGB":
         img = img.convert("RGB")
 
@@ -969,7 +986,7 @@ def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
         log.append(f"LQ-USM radius~U{usm_range}")
     if random.random() < float(deg.get("thicklines_prob", 0.0)):
         out = apply_thicklines(out)
-        log.append("ThickLines")
+        log.append(tr("Épaississement des lignes", "ThickLines"))
 
     # ===== Stage 1 : blur -> resize -> noise -> jpeg =====
     # NeoSR/Real-ESRGAN style: stage 1 blur is ALWAYS applied (no blur_prob toggle).
@@ -1017,7 +1034,7 @@ def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
             kernel = _circular_lowpass_kernel(omega_c, ks, pad_to=21)
             im2 = apply_kernel_pil(im2, kernel)
             return im2, f"FinalSinc ks={ks} ωc={omega_c:.2f}"
-        return im2, f"FinalResize → {target_w}x{target_h}"
+        return im2, tr(f"Redimensionnement final → {target_w}x{target_h}", f"FinalResize → {target_w}x{target_h}")
 
     def _final_jpeg(im):
         if random.random() < float(deg.get("jpeg_prob2", deg.get("jpeg_prob", 0.0))):
@@ -1040,26 +1057,29 @@ def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
     if random.random() < float(deg.get("posterize_prob", 0.0)):
         bits_range = _parse_range(deg.get("posterize_bits_range", "[3, 6]"), (3, 6))
         out = apply_posterize(out, bits_range)
-        log.append(f"Posterize bits~U{bits_range}")
+        log.append(tr(f"Postérisation bits~U{bits_range}", f"Posterize bits~U{bits_range}"))
 
     if random.random() < float(deg.get("banding_prob", 0.0)):
         lev_range = _parse_range(deg.get("banding_levels_range", "[16, 64]"), (16, 64))
         out = apply_banding(out, lev_range)
-        log.append(f"Banding levels~U{lev_range}")
+        log.append(tr(f"Bandes niveaux~U{lev_range}", f"Banding levels~U{lev_range}"))
 
     if random.random() < float(deg.get("smooth_banding_prob", 0.0)):
         sb_range = _parse_range(deg.get("smooth_banding_levels_range", "[48, 128]"), (48, 128))
         out, _lin = apply_smooth_banding(out, sb_range, float(deg.get("smooth_banding_dark_prob", 0.5)))
-        log.append(f"Smooth banding levels~U{sb_range}{' (dark/linear)' if _lin else ''}")
+        log.append(tr(
+            f"Bandes douces niveaux~U{sb_range}{' (sombre/linéaire)' if _lin else ''}",
+            f"Smooth banding levels~U{sb_range}{' (dark/linear)' if _lin else ''}",
+        ))
 
     if random.random() < float(deg.get("chroma_prob", 0.0)):
         out = apply_chroma_subsampling(out)
-        log.append("ChromaSub 4:2:0")
+        log.append(tr("Sous-échantillonnage chroma 4:2:0", "ChromaSub 4:2:0"))
 
     if random.random() < float(deg.get("ca_prob", 0.0)):
         shift_range = _parse_range(deg.get("ca_shift_range", "[1, 5]"), (1, 5))
         out = apply_chromatic_aberration(out, shift_range)
-        log.append(f"ChromAber shift~U{shift_range}")
+        log.append(tr(f"Aberration chromatique décalage~U{shift_range}", f"ChromAber shift~U{shift_range}"))
 
     if random.random() < float(deg.get("halation_prob", 0.0)):
         str_range = _parse_range(deg.get("halation_strength_range", "[0.05, 0.3]"), (0.05, 0.3))
@@ -1069,7 +1089,7 @@ def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
     if random.random() < float(deg.get("salt_pepper_prob", 0.0)):
         amt_range = _parse_range(deg.get("salt_pepper_amount_range", "[0.001, 0.05]"), (0.001, 0.05))
         out = apply_salt_pepper(out, amt_range)
-        log.append(f"SaltPepper amt~U{amt_range}")
+        log.append(tr(f"Bruit sel et poivre quantité~U{amt_range}", f"SaltPepper amt~U{amt_range}"))
 
     if random.random() < float(deg.get("vhs_prob", 0.0)):
         str_range = _parse_range(deg.get("vhs_strength_range", "[0.1, 0.5]"), (0.1, 0.5))
@@ -1080,39 +1100,39 @@ def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
     if random.random() < float(deg.get("aliasing_prob", 0.0)):
         sc_range = _parse_range(deg.get("aliasing_scale_range", "[0.5, 0.85]"), (0.5, 0.85))
         out = apply_aliasing_pil(out, sc_range)
-        log.append(f"Aliasing scale~U{sc_range}")
+        log.append(tr(f"Crénelage échelle~U{sc_range}", f"Aliasing scale~U{sc_range}"))
 
     if random.random() < float(deg.get("interlace_weave_prob", 0.0)):
         st_range = _parse_range(deg.get("interlace_weave_strength_range", "[0.5, 1.0]"), (0.5, 1.0))
         out = apply_interlace_weave_pil(out, st_range)
-        log.append(f"Interlace-Weave str~U{st_range}")
+        log.append(tr(f"Entrelacement par tissage intensité~U{st_range}", f"Interlace-Weave str~U{st_range}"))
 
     if random.random() < float(deg.get("interlace_flicker_prob", 0.0)):
         st_range = _parse_range(deg.get("interlace_flicker_strength_range", "[0.1, 0.4]"), (0.1, 0.4))
         out = apply_interlace_flicker_pil(out, st_range)
-        log.append(f"Interlace-Flicker str~U{st_range}")
+        log.append(tr(f"Scintillement d’entrelacement intensité~U{st_range}", f"Interlace-Flicker str~U{st_range}"))
 
     if random.random() < float(deg.get("interlace_blend_prob", 0.0)):
         st_range = _parse_range(deg.get("interlace_blend_strength_range", "[0.3, 1.0]"), (0.3, 1.0))
         out = apply_interlace_blend_pil(out, st_range)
-        log.append(f"Interlace-Blend str~U{st_range}")
+        log.append(tr(f"Fusion d’entrelacement intensité~U{st_range}", f"Interlace-Blend str~U{st_range}"))
 
     if random.random() < float(deg.get("film_grain_prob", 0.0)):
         st_range = _parse_range(deg.get("film_grain_strength_range", "[0.03, 0.12]"), (0.03, 0.12))
         sz_range = _parse_range(deg.get("film_grain_size_range", "[1, 2]"), (1, 2))
         out = apply_film_grain_pil(out, st_range, sz_range)
-        log.append(f"FilmGrain str~U{st_range} size~U{sz_range}")
+        log.append(tr(f"Grain argentique intensité~U{st_range} taille~U{sz_range}", f"FilmGrain str~U{st_range} size~U{sz_range}"))
 
     if random.random() < float(deg.get("oversharp_prob", 0.0)):
         st_range = _parse_range(deg.get("oversharp_strength_range", "[0.5, 2.0]"), (0.5, 2.0))
         out = apply_oversharpening_pil(out, st_range)
-        log.append(f"Oversharp str~U{st_range}")
+        log.append(tr(f"Sur-netteté intensité~U{st_range}", f"Oversharp str~U{st_range}"))
 
     if random.random() < float(deg.get("scanlines_prob", 0.0)):
         sp_range = _parse_range(deg.get("scanlines_spacing_range", "[2, 4]"), (2, 4))
         st_range = _parse_range(deg.get("scanlines_strength_range", "[0.2, 0.5]"), (0.2, 0.5))
         out = apply_scanlines_pil(out, sp_range, st_range)
-        log.append(f"Scanlines sp~U{sp_range} str~U{st_range}")
+        log.append(tr(f"Lignes de balayage espacement~U{sp_range} intensité~U{st_range}", f"Scanlines sp~U{sp_range} str~U{st_range}"))
 
     # ===== Custom 3 degradations =====
     if random.random() < float(deg.get("screentone_prob", 0.0)):
@@ -1123,20 +1143,20 @@ def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
         dtp = str(deg.get("screentone_dot_type",    "circle"))
         csp = str(deg.get("screentone_color_space", "rgb"))
         out = apply_screentone(out, dot_size=ds, angle_deg=ang, dot_type=dtp, color_space=csp)
-        log.append(f"Screentone size={ds} angle={ang:.0f}° type={dtp}")
+        log.append(tr(f"Trame taille={ds} angle={ang:.0f}° type={dtp}", f"Screentone size={ds} angle={ang:.0f}° type={dtp}"))
 
     if random.random() < float(deg.get("dithering_prob", 0.0)):
         nc_range = _parse_range(deg.get("dithering_color_ch", "[2, 8]"), (2, 8))
         n_colors = int(random.uniform(nc_range[0], nc_range[1]))
         dtype    = str(deg.get("dithering_type", "floyd_steinberg"))
         out = apply_dithering(out, n_colors=n_colors, dither_type=dtype)
-        log.append(f"Dithering type={dtype} colors={n_colors}")
+        log.append(tr(f"Tramage type={dtype} couleurs={n_colors}", f"Dithering type={dtype} colors={n_colors}"))
 
     if random.random() < float(deg.get("pixelate_prob", 0.0)):
         ps_range = _parse_range(deg.get("pixelate_size", "[2, 16]"), (2, 16))
         bs = int(random.uniform(ps_range[0], ps_range[1]))
         out = apply_pixelate(out, block_size=bs)
-        log.append(f"Pixelate block={bs}")
+        log.append(tr(f"Pixellisation bloc={bs}", f"Pixelate block={bs}"))
 
     if random.random() < float(deg.get("sin_prob", 0.0)):
         sh_range  = _parse_range(deg.get("sin_shape",       "[100, 600]"), (100, 600))
@@ -1145,13 +1165,16 @@ def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
         orient    = str(deg.get("sin_orientation", "aléatoire"))
         out = apply_sinusoidal(out, shape_range=sh_range, alpha_range=al_range,
                                bias_range=bi_range, orientation=orient)
-        log.append(f"Sinusoidal shape~U{sh_range} alpha~U{al_range} orient={orient}")
+        log.append(tr(
+            f"Sinusoïde forme~U{sh_range} alpha~U{al_range} orient={orient}",
+            f"Sinusoidal shape~U{sh_range} alpha~U{al_range} orient={orient}",
+        ))
 
     if random.random() < float(deg.get("subsampling_prob", 0.0)):
         fmt = str(deg.get("subsampling_format", "4:2:0"))
         yuv = str(deg.get("subsampling_yuv",    "601"))
         out = apply_subsampling_wtp(out, subsampling_format=fmt, yuv_matrix=yuv)
-        log.append(f"Subsampling {fmt} YUV-{yuv}")
+        log.append(tr(f"Sous-échantillonnage {fmt} YUV-{yuv}", f"Subsampling {fmt} YUV-{yuv}"))
 
     if random.random() < float(deg.get("dct_block_prob", 0.0)):
         q_lo, q_hi = _parse_range(deg.get("dct_block_quality_range", "[20, 80]"), (20, 80))
@@ -1162,7 +1185,10 @@ def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
         q = random.uniform(q_lo, q_hi)
         cs = random.uniform(cs_lo, cs_hi)
         out = apply_dct_block_degrade(out, block_size=bs, quality=q, chroma_scale=cs, yuv_matrix=yuv_d)
-        log.append(f"DCT-Block {bs}x{bs} quality={q:.0f} chroma×{cs:.2f} YUV-{yuv_d}")
+        log.append(tr(
+            f"Bloc DCT {bs}x{bs} qualité={q:.0f} chroma×{cs:.2f} YUV-{yuv_d}",
+            f"DCT-Block {bs}x{bs} quality={q:.0f} chroma×{cs:.2f} YUV-{yuv_d}",
+        ))
 
     # ===== Custom 4 degradations =====
     if random.random() < float(deg.get("color_level_prob", 0.0)):
@@ -1171,7 +1197,10 @@ def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
         ga_range  = _parse_range(deg.get("color_level_gamma", "[0.7, 1.5]"), (0.7, 1.5))
         out = apply_color_levels(out, high_range=hi_range, low_range=lo_range,
                                  gamma_range=ga_range)
-        log.append(f"ColorLevels hi~U{hi_range} lo~U{lo_range} γ~U{ga_range}")
+        log.append(tr(
+            f"Niveaux de couleur haut~U{hi_range} bas~U{lo_range} γ~U{ga_range}",
+            f"ColorLevels hi~U{hi_range} lo~U{lo_range} γ~U{ga_range}",
+        ))
 
     if random.random() < float(deg.get("wtp_halo_prob", 0.0)):
         st_range = _parse_range(deg.get("wtp_halo_strength", "[0.1, 0.5]"), (0.1, 0.5))
@@ -1188,13 +1217,13 @@ def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
         sh_range = _parse_range(deg.get("shift_range", "[1, 8]"), (1, 8))
         sh_axis  = str(deg.get("shift_axis", "aléatoire"))
         out = apply_pixel_shift(out, shift_range=sh_range, axis=sh_axis)
-        log.append(f"PixelShift range~U{sh_range} axis={sh_axis}")
+        log.append(tr(f"Décalage de pixels plage~U{sh_range} axe={sh_axis}", f"PixelShift range~U{sh_range} axis={sh_axis}"))
 
     # ===== NEW: DiscBlur / Vignette / QuantizeDepth =====
     if random.random() < float(deg.get("disc_blur_prob", 0.0)):
         r_range = _parse_range(deg.get("disc_blur_radius_range", "[2, 8]"), (2.0, 8.0))
         out = apply_disc_blur_pil(out, r_range)
-        log.append(f"DiscBlur r~U{r_range}")
+        log.append(tr(f"Flou en disque rayon~U{r_range}", f"DiscBlur r~U{r_range}"))
 
     if random.random() < float(deg.get("vignette_prob", 0.0)):
         st_range = _parse_range(deg.get("vignette_strength_range", "[0.2, 0.6]"), (0.2, 0.6))
@@ -1205,7 +1234,7 @@ def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
     if random.random() < float(deg.get("quantize_depth_prob", 0.0)):
         b_range = _parse_range(deg.get("quantize_depth_bits_range", "[4, 7]"), (4, 7))
         out = apply_quantize_depth_pil(out, b_range)
-        log.append(f"QuantizeDepth bits~U{b_range}")
+        log.append(tr(f"Quantification de la profondeur bits~U{b_range}", f"QuantizeDepth bits~U{b_range}"))
 
     # ===== Coupled clusters (fire-together groups) =====
     if random.random() < float(deg.get("coupled_optical_prob", 0.0)):
@@ -1217,7 +1246,7 @@ def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
         out = apply_vignette_pil(out, st_range, ra_range)
         ca_range = _parse_range(deg.get("ca_shift_range", "[1, 5]"), (1, 5))
         out = apply_chromatic_aberration(out, ca_range)
-        log.append("Coupled-Optical (disc_blur+vignette+CA)")
+        log.append(tr("Effets optiques couplés (flou en disque + vignette + aberration chromatique)", "Coupled-Optical (disc_blur+vignette+CA)"))
 
     if random.random() < float(deg.get("coupled_vintage_prob", 0.0)):
         # Vintage: VHS + banding + film_grain fire together
@@ -1228,7 +1257,7 @@ def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
         fg_range = _parse_range(deg.get("film_grain_strength_range", "[0.03, 0.12]"), (0.03, 0.12))
         sz_range = _parse_range(deg.get("film_grain_size_range", "[1, 2]"), (1, 2))
         out = apply_film_grain_pil(out, fg_range, sz_range)
-        log.append("Coupled-Vintage (VHS+banding+grain)")
+        log.append(tr("Effets rétro couplés (VHS + bandes + grain)", "Coupled-Vintage (VHS+banding+grain)"))
 
     return out, log
 

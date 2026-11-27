@@ -3,6 +3,16 @@ Système de traduction FR/EN pour Universal SR Studio
 Permet de changer dynamiquement la langue de l'interface
 """
 
+import os
+
+
+def script_tr(fr: str, en: str) -> str:
+    """Translate output from an app script launched directly by an engine venv."""
+    if os.environ.get("USRS_UI_LANG") == "en":
+        return en
+    return fr
+
+
 # Langue par défaut
 DEFAULT_LANGUAGE = "fr"
 

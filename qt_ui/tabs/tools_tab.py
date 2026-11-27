@@ -16,20 +16,20 @@ from qt_ui.i18n import tr
 
 # (label, key) — identical order to tab_tools.create_nav_btn calls.
 _PAGES = [
-    ("🔎 Quick Upscale", "upscale"),
+    (tr("🔎 Upscale rapide", "🔎 Quick Upscale"), "upscale"),
     (tr("📊 Comparateur", "📊 Comparator"), "comp"),
     (tr("⚡ Générateur LQ", "⚡ LQ Generator"), "gen"),
     (tr("🎞 Extraction Frames", "🎞 Frame Extraction"), "frames"),
     (tr("🔄 Convertisseur de modèle", "🔄 Model Converter"), "conv"),
     (tr("💾 Créateur LMDB", "💾 LMDB Creator"), "lmdb"),
-    (tr("🧐 Check Dataset", "🧐 Check Dataset"), "chk"),
+    (tr("🧐 Vérifier le dataset", "🧐 Check Dataset"), "chk"),
     (tr("📏 Métriques", "📏 Metrics"), "met"),
     (tr("ℹ Info Modèle", "ℹ Model Info"), "model_info"),
     (tr("📜 Historique", "📜 History"), "history"),
     (tr("♻ Reprendre Entraînement", "♻ Resume Training"), "resume"),
     (tr("📦 Publier Modèle", "📦 Publish Model"), "export"),
     ("📈 Benchmark", "bench"),
-    (tr("⚗ Post Processing", "⚗ Post Processing"), "postproc"),
+    (tr("⚗ Post-traitement", "⚗ Post Processing"), "postproc"),
     (tr("📥 Importer Config", "📥 Import Config"), "import_cfg"),
 ]
 

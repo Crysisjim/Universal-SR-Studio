@@ -79,7 +79,10 @@ class QueueTab(QWidget):
 
     # ── list management ──
     def _add(self):
-        paths, _ = QFileDialog.getOpenFileNames(self, "Configs", "", tr("Config (*.yml *.yaml *.toml);;Tous (*.*)", "Config (*.yml *.yaml *.toml);;All (*.*)"))
+        paths, _ = QFileDialog.getOpenFileNames(self, tr(
+            "Configurations",
+            "Configs",
+        ), "", tr("Config (*.yml *.yaml *.toml);;Tous (*.*)", "Config (*.yml *.yaml *.toml);;All (*.*)"))
         for p in paths:
             self.list.addItem(QListWidgetItem(p))
 

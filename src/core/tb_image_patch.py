@@ -14,6 +14,11 @@ import os
 import re
 import shutil
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 
 PATCH_MARKER = "# PATCHED_BY_USR_STUDIO_TBIMG"
 MAX_IMAGES_PER_VAL = 4  # Cap to avoid GB-sized .tfevents files
@@ -100,16 +105,16 @@ def patch_file(file_path: str) -> tuple:
     Returns (success: bool, message: str).
     """
     if not os.path.isfile(file_path):
-        return (False, f"Fichier non trouve: {file_path}")
+        return (False, tr(f"Fichier non trouve: {file_path}", f"File not found: {file_path}"))
 
     if is_patched(file_path):
-        return (True, "Deja patche (idempotent).")
+        return (True, tr("Deja patche (idempotent).", "Patch already applied."))
 
     try:
         with open(file_path, "r", encoding="utf-8") as f:
             content = f.read()
     except Exception as e:
-        return (False, f"Erreur lecture: {e}")
+        return (False, tr(f"Erreur lecture: {e}", f"Read error: {e}"))
 
     # Backup
     backup_path = file_path + ".usr_bak"
@@ -117,7 +122,7 @@ def patch_file(file_path: str) -> tuple:
         try:
             shutil.copy2(file_path, backup_path)
         except Exception as e:
-            return (False, f"Erreur backup: {e}")
+            return (False, tr(f"Erreur backup: {e}", f"Backup error: {e}"))
 
     # Find the imwrite line(s) inside nondist_validation
     # Match: imwrite(sr_img, save_img_path) or cv2.imwrite(save_img_path, sr_img)
@@ -195,15 +200,18 @@ def patch_file(file_path: str) -> tuple:
         injected = True
 
     if not injected:
-        return (False, "imwrite(sr_img, ...) introuvable. Le code source a peut-etre change.")
+        return (False, tr(
+            "imwrite(sr_img, ...) introuvable. Le code source a peut-etre change.",
+            "imwrite(sr_img, ...) not found. The source code may have changed.",
+        ))
 
     try:
         with open(file_path, "w", encoding="utf-8") as f:
             f.write(new_content)
     except Exception as e:
-        return (False, f"Erreur ecriture: {e}")
+        return (False, tr(f"Erreur ecriture: {e}", f"Write error: {e}"))
 
-    return (True, f"Patch applique. Backup: {backup_path}")
+    return (True, tr(f"Patch applique. Backup: {backup_path}", f"Patch applied. Backup: {backup_path}"))
 
 
 def unpatch_file(file_path: str) -> tuple:
@@ -212,7 +220,7 @@ def unpatch_file(file_path: str) -> tuple:
     if not os.path.isfile(backup_path):
         # Try in-place removal of the patch markers
         if not is_patched(file_path):
-            return (True, "Pas patche, rien a faire.")
+            return (True, tr("Pas patche, rien a faire.", "Patch already absent."))
         try:
             with open(file_path, "r", encoding="utf-8") as f:
                 content = f.read()
@@ -238,15 +246,15 @@ def unpatch_file(file_path: str) -> tuple:
             )
             with open(file_path, "w", encoding="utf-8") as f:
                 f.write(content)
-            return (True, "Patch retire (sans backup).")
+            return (True, tr("Patch retire (sans backup).", "Patch removed (no backup)."))
         except Exception as e:
-            return (False, f"Erreur retrait: {e}")
+            return (False, tr(f"Erreur retrait: {e}", f"Could not remove patch: {e}"))
 
     try:
         shutil.copy2(backup_path, file_path)
-        return (True, "Patch retire (backup restaure).")
+        return (True, tr("Patch retire (backup restaure).", "Patch removed (backup restored)."))
     except Exception as e:
-        return (False, f"Erreur restauration: {e}")
+        return (False, tr(f"Erreur restauration: {e}", f"Restore error: {e}"))
 
 
 def patch_engine(engine_root: str) -> tuple:
@@ -257,7 +265,7 @@ def patch_engine(engine_root: str) -> tuple:
     """
     target = find_validation_file(engine_root)
     if not target:
-        return (False, "Fichier de validation introuvable dans cet engine.", "")
+        return (False, tr("Fichier de validation introuvable dans cet engine.", "Validation file not found in this engine."), "")
     ok, msg = patch_file(target)
     return (ok, msg, target)
 

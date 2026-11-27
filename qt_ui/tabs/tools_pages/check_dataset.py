@@ -42,7 +42,7 @@ class CheckDatasetPage(QWidget):
         self.worker = None
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 20, 20, 20)
-        t = QLabel("Check Dataset"); t.setObjectName("title")
+        t = QLabel(tr("Vérifier le dataset", "Check Dataset")); t.setObjectName("title")
         root.addWidget(t)
         root.addWidget(QLabel(tr("Vérifie l'intégrité des images d'un dossier (corrompues, illisibles…).", "Checks the integrity of a folder's images (corrupted, unreadable…).")))
 

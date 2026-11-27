@@ -440,7 +440,10 @@ class SettingsTab(QWidget):
             lbl = QLabel(name); lbl.setStyleSheet("color:#3b8ed0; font-weight:700;"); lbl.setFixedWidth(130)
             r.addWidget(lbl)
             if installed:
-                pull = QPushButton("🔄 PULL"); pull.setStyleSheet('background:#2980b9;color:#fff;border-radius:6px;padding:5px 10px; font-family:"Segoe UI Emoji"; font-size:13px;')
+                pull = QPushButton(tr(
+                    "🔄 METTRE À JOUR",
+                    "🔄 PULL",
+                )); pull.setStyleSheet('background:#2980b9;color:#fff;border-radius:6px;padding:5px 10px; font-family:"Segoe UI Emoji"; font-size:13px;')
                 pull.clicked.connect(lambda _=False, p=path, n=name: self._update_engine(n, p)); pull.setToolTip(self._update_tip(name)); r.addWidget(pull)
                 rb = QPushButton(tr("⚠️ Forcer Réinstallation", "⚠️ Force Reinstall")); rb.setStyleSheet('background:#c0392b;color:#fff;border-radius:6px;padding:5px 10px; font-family:"Segoe UI Emoji"; font-size:13px;')
                 rb.clicked.connect(lambda _=False, n=name, p=path: self._reinstall(n, p)); r.addWidget(rb)
@@ -501,7 +504,10 @@ class SettingsTab(QWidget):
         act = QFrame(); act.setStyleSheet("QFrame{border:1px solid #2a2a3a;border-radius:6px;}")
         ah = QHBoxLayout(act); ah.setContentsMargins(8, 6, 8, 6)
         if installed:
-            pull = QPushButton("🔄 PULL"); pull.setStyleSheet('background:#2980b9;color:#fff;border-radius:6px;padding:5px 10px; font-family:"Segoe UI Emoji"; font-size:13px;')
+            pull = QPushButton(tr(
+                "🔄 METTRE À JOUR",
+                "🔄 PULL",
+            )); pull.setStyleSheet('background:#2980b9;color:#fff;border-radius:6px;padding:5px 10px; font-family:"Segoe UI Emoji"; font-size:13px;')
             pull.clicked.connect(lambda _=False, p=path, n=name: self._update_engine(n, p)); pull.setToolTip(self._update_tip(name)); ah.addWidget(pull)
             rb = QPushButton(tr("⚠️ Forcer Réinstallation", "⚠️ Force Reinstall")); rb.setStyleSheet('background:#c0392b;color:#fff;border-radius:6px;padding:5px 10px; font-family:"Segoe UI Emoji"; font-size:13px;')
             rb.clicked.connect(lambda _=False, n=name, p=path: self._reinstall(n, p)); ah.addWidget(rb)
@@ -735,11 +741,17 @@ class SettingsTab(QWidget):
             cmd, cwd = res
             _ConsoleDialog(tr("Installation Python portable", "Portable Python installation"), cmd[0], cmd[1:], cwd, self).exec()
             if not ei.is_portable_python_installed():
-                QMessageBox.warning(self, "Python portable", tr("Installation interrompue ou échouée — voir le log.", "Installation interrupted or failed — see the log.")); return
+                QMessageBox.warning(self, tr(
+                    "Python portable",
+                    "Portable Python",
+                ), tr("Installation interrompue ou échouée — voir le log.", "Installation interrupted or failed — see the log.")); return
         # 2) moteur (venv + deps + torch + clone)
         res = ei.build_engine_install_script(name)
         if res is None:
-            QMessageBox.critical(self, "Install", tr("Python portable introuvable après installation.", "Portable Python not found after installation.")); return
+            QMessageBox.critical(self, tr(
+                "Installation",
+                "Install",
+            ), tr("Python portable introuvable après installation.", "Portable Python not found after installation.")); return
         cmd, cwd = res
         _ConsoleDialog(tr(f"Install {name}", f"Install {name}"), cmd[0], cmd[1:], cwd, self).exec()
         self._rebuild_engines_tab()
@@ -800,7 +812,7 @@ class SettingsTab(QWidget):
         lh.addWidget(QLabel(tr("(redémarrage pour tout appliquer)", "(restart to fully apply)")))
         lh.addStretch(1); v.addWidget(lb)
 
-        nb = QGroupBox("Notifications Windows 11"); nv = QVBoxLayout(nb)
+        nb = QGroupBox(tr("Notifications Windows 11", "Windows 11 notifications")); nv = QVBoxLayout(nb)
         self.notif = {}
         for key, label in _NOTIF:
             c = QCheckBox(label); c.setChecked(self.settings.get(key, "true") == "true")
@@ -1094,7 +1106,10 @@ class SettingsTab(QWidget):
                 lg.setAlignment(Qt.AlignCenter); lg.setStyleSheet("background:transparent;"); v.addWidget(lg)
         title = QLabel("Universal SR Studio"); title.setAlignment(Qt.AlignCenter)
         title.setStyleSheet("color:#3498db; font-size:24px; font-weight:800; background:transparent;"); v.addWidget(title)
-        ver = QLabel("v2.6.0 — Super-Resolution Training Suite"); ver.setAlignment(Qt.AlignCenter)
+        ver = QLabel(tr(
+            "v2.6.0 — Suite d’entraînement pour la super-résolution",
+            "v2.6.0 — Super-Resolution Training Suite",
+        )); ver.setAlignment(Qt.AlignCenter)
         ver.setStyleSheet("color:#888; background:transparent;"); v.addWidget(ver)
         sep = QFrame(); sep.setFixedHeight(2); sep.setStyleSheet("background:#3498db;"); v.addWidget(sep)
         desc = QLabel(tr("Application de configuration et d'entraînement de modèles de Super-Resolution "
@@ -1190,6 +1205,6 @@ class SettingsTab(QWidget):
             return self.settings.get("python_path", "")
 
     def _pick_py(self):
-        path, _ = QFileDialog.getOpenFileName(self, "python.exe", "", "Python (python.exe);;Tous (*.*)")
+        path, _ = QFileDialog.getOpenFileName(self, "python.exe", "", tr("Python (python.exe);;Tous (*.*)", "Python (python.exe);;All (*.*)"))
         if path:
             self.py_edit.setText(path); self.settings.set("python_path", path)

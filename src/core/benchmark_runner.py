@@ -33,6 +33,11 @@ import subprocess
 import argparse
 from pathlib import Path
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 # Encodage UTF-8 (consoles cp1252 sur Windows)
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -142,8 +147,11 @@ def _build_backend_args(args: argparse.Namespace) -> list[str]:
             # (neosr, arch) has no --list of its own — arch_benchmark.py --archs=""
             # with no training GT configured just prints nothing useful, so tell the
             # user honestly instead of letting argparse crash with exit(2).
-            print("[benchmark_runner] --list non supporté par arch_benchmark.py (NeoSR + "
-                  "Architectures) — ce backend n'a pas d'option de listing dédiée.",
+            print(tr(
+                "[benchmark_runner] --list non supporté par arch_benchmark.py (NeoSR + "
+                "Architectures) — ce backend n'a pas d'option de listing dédiée.",
+                "[benchmark_runner] arch_benchmark.py (NeoSR + Architectures) does not support --list.",
+            ),
                   flush=True)
             return []
 
@@ -159,8 +167,8 @@ def _build_backend_args(args: argparse.Namespace) -> list[str]:
 
 def _print_header(engine: str, btype: str, backend: str, python: str) -> None:
     print("=" * 80, flush=True)
-    print(f"  Universal SR Studio — Benchmark Unifié", flush=True)
-    print(f"  Moteur  : {engine.upper()}", flush=True)
+    print(tr(f"  Universal SR Studio — Benchmark Unifié", f"  Universal SR Studio — Unified Benchmark"), flush=True)
+    print(tr(f"  Moteur  : {engine.upper()}", f"  Engine  : {engine.upper()}"), flush=True)
     print(f"  Type    : {btype}", flush=True)
     print(f"  Script  : {Path(backend).name}", flush=True)
     print(f"  Python  : {python}", flush=True)
@@ -211,21 +219,33 @@ def main() -> None:
     key     = (engine, btype)
 
     if key not in _BACKENDS:
-        print(f"[ERROR] Combinaison inconnue : engine={engine} type={btype}", flush=True)
+        print(tr(
+            f"[ERROR] Combinaison inconnue : engine={engine} type={btype}",
+            f"[ERROR] Unknown combination: engine={engine} type={btype}",
+        ), flush=True)
         sys.exit(1)
 
     backend = _BACKENDS[key]
     python  = _find_python(engine)
 
     if not os.path.isfile(backend):
-        print(f"[ERROR] Script backend introuvable : {backend}", flush=True)
-        print(f"        Vérifiez que Universal SR Studio DEV est complet.", flush=True)
+        print(tr(f"[ERROR] Script backend introuvable : {backend}", f"[ERROR] Backend script not found: {backend}"), flush=True)
+        print(tr(
+            f"        Vérifiez que Universal SR Studio DEV est complet.",
+            f"        Check that the Universal SR Studio DEV installation is complete.",
+        ), flush=True)
         sys.exit(1)
 
     if python == sys.executable and not Path(python).samefile(sys.executable):
         # Uniquement si le venv n'existe vraiment pas (pas le cas quand on tourne déjà dedans)
-        print(f"[WARN]  Venv {engine} introuvable — utilisation du Python courant.", flush=True)
-        print(f"        Résultats peuvent différer de l'environnement de training réel.", flush=True)
+        print(tr(
+            f"[WARN]  Venv {engine} introuvable — utilisation du Python courant.",
+            f"[WARN]  {engine} venv not found — using the current Python.",
+        ), flush=True)
+        print(tr(
+            f"        Résultats peuvent différer de l'environnement de training réel.",
+            f"        Results may differ from the actual training environment.",
+        ), flush=True)
 
     if not args.list:
         _print_header(engine, btype, backend, python)
@@ -247,14 +267,14 @@ def main() -> None:
         proc.wait()
         sys.exit(proc.returncode)
     except KeyboardInterrupt:
-        print("\n[INFO] Interruption utilisateur (Ctrl+C).", flush=True)
+        print(tr("\n[INFO] Interruption utilisateur (Ctrl+C).", "\n[INFO] Interrupted by the user (Ctrl+C)."), flush=True)
         try:
             proc.kill()
         except Exception:
             pass
         sys.exit(1)
     except Exception as ex:
-        print(f"[ERROR] Impossible de lancer le backend : {ex}", flush=True)
+        print(tr(f"[ERROR] Impossible de lancer le backend : {ex}", f"[ERROR] Could not launch the backend: {ex}"), flush=True)
         sys.exit(1)
 
 

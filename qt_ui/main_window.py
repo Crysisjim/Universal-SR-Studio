@@ -143,7 +143,7 @@ class MainWindow(QMainWindow):
             return getattr(mod, cls)(self.settings, **kwargs)
         except Exception as e:
             ph = self._placeholder(cls.replace("Tab", ""))
-            ph.layout().addWidget(QLabel(f"(indisponible : {e})"))
+            ph.layout().addWidget(QLabel(tr(f"(indisponible : {e})", f"(unavailable: {e})")))
             return ph
 
     def _add_page(self, title: str, widget: QWidget):
@@ -279,7 +279,7 @@ class MainWindow(QMainWindow):
         w = QWidget()
         lay = QVBoxLayout(w)
         lay.setContentsMargins(24, 24, 24, 24)
-        title = QLabel("System / GPU")
+        title = QLabel(tr("Système / GPU", "System / GPU"))
         title.setObjectName("title")
         lay.addWidget(title)
         lay.addWidget(QLabel(tr("Données fournies par le backend existant "
@@ -328,9 +328,9 @@ class MainWindow(QMainWindow):
                              "impossible proprement en CustomTkinter.", "Accent color applied LIVE (no restart) — not cleanly possible in CustomTkinter.")))
 
         # Accent presets
-        box = QGroupBox("Couleur d'accent")
+        box = QGroupBox(tr("Couleur d'accent", "Accent color"))
         gl = QGridLayout(box)
-        gl.addWidget(QLabel("Presets :"), 0, 0)
+        gl.addWidget(QLabel(tr("Presets :", "Presets:")), 0, 0)
         col = 1
         for label, hexv in theme.PRESET_ACCENTS.items():
             b = QPushButton(label)
@@ -349,7 +349,7 @@ class MainWindow(QMainWindow):
         # Light / dark
         box2 = QGroupBox(tr("Apparence", "Appearance"))
         hl = QHBoxLayout(box2)
-        hl.addWidget(QLabel("Mode :"))
+        hl.addWidget(QLabel(tr("Mode :", "Mode:")))
         self._mode_combo = QComboBox()
         self._mode_combo.addItems([tr("Sombre", "Dark"), tr("Clair", "Light"), tr("Auto (système)", "Auto (system)")])
         self._mode_combo.setToolTip(tr("Sombre = thème par défaut (l'app a été pensée pour le sombre).\n"
@@ -364,7 +364,7 @@ class MainWindow(QMainWindow):
         demo = QGroupBox(tr("Aperçu live", "Live preview"))
         dl = QHBoxLayout(demo)
         dl.addWidget(QPushButton(tr("Bouton", "Button")))
-        g = QPushButton("Ghost"); g.setObjectName("ghost"); dl.addWidget(g)
+        g = QPushButton(tr("Transparent", "Ghost")); g.setObjectName("ghost"); dl.addWidget(g)
         cb = QComboBox(); cb.addItems(["Option A", "Option B"]); dl.addWidget(cb)
         dl.addStretch(1)
         lay.addWidget(demo)
@@ -378,7 +378,7 @@ class MainWindow(QMainWindow):
         self._apply_theme()
 
     def _pick_accent(self):
-        c = QColorDialog.getColor(QColor(self._accent), self, "Couleur d'accent")
+        c = QColorDialog.getColor(QColor(self._accent), self, tr("Couleur d'accent", "Accent color"))
         if c.isValid():
             self._set_accent(c.name())
 

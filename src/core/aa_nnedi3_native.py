@@ -50,6 +50,11 @@ import struct
 
 import numpy as np
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 # ─── znedi3 constants (weights.h) ──────────────────────────────────────────
 NNEDI3_WEIGHTS_SIZE = 13574928  # bytes
 NNEDI3_XDIM = [8, 16, 32, 48, 8, 16, 32]
@@ -120,14 +125,20 @@ def load_weights(bin_path: str | None = None,
             pass
     if not os.path.isfile(bin_path):
         raise FileNotFoundError(
-            f"nnedi3_weights.bin introuvable ({bin_path}). "
-            "Téléchargeable depuis https://github.com/dubhater/vapoursynth-nnedi3/blob/master/src/nnedi3_weights.bin "
-            "(13 574 928 octets, même fichier utilisé par VapourSynth/znedi3)."
+            tr(
+                f"nnedi3_weights.bin introuvable ({bin_path}). "
+                "Téléchargeable depuis https://github.com/dubhater/vapoursynth-nnedi3/blob/master/src/nnedi3_weights.bin "
+                "(13 574 928 octets, même fichier utilisé par VapourSynth/znedi3).",
+                f"nnedi3_weights.bin not found ({bin_path}). Download it from https://github.com/dubhater/vapoursynth-nnedi3/blob/master/src/nnedi3_weights.bin (13,574,928 bytes, the same file used by VapourSynth/znedi3).",
+            )
         )
     raw = np.fromfile(bin_path, dtype="<f4")
     if raw.size * 4 != NNEDI3_WEIGHTS_SIZE:
-        raise ValueError(f"nnedi3_weights.bin taille inattendue ({raw.size * 4} octets, "
-                         f"attendu {NNEDI3_WEIGHTS_SIZE}).")
+        raise ValueError(tr(
+            f"nnedi3_weights.bin taille inattendue ({raw.size * 4} octets, "
+            f"attendu {NNEDI3_WEIGHTS_SIZE}).",
+            f"Unexpected nnedi3_weights.bin size ({raw.size * 4} bytes, expected {NNEDI3_WEIGHTS_SIZE}).",
+        ))
 
     off = 0
 

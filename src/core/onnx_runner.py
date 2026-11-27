@@ -11,6 +11,11 @@ Usage:
 import sys
 import os
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 # Force UTF-8 stdout so emoji/accents don't crash on cp1252
 try:
     if hasattr(sys.stdout, "reconfigure"):
@@ -76,7 +81,10 @@ def main():
     try:
         import onnxruntime as ort
     except ImportError:
-        print("[ONNX] ERREUR : onnxruntime non installé dans le venv.", flush=True)
+        print(tr(
+            "[ONNX] ERREUR : onnxruntime non installé dans le venv.",
+            "[ONNX] ERROR: onnxruntime is not installed in the venv.",
+        ), flush=True)
         sys.exit(1)
     try:
         ort.set_default_logger_severity(4)  # native ORT log = UTF-16 text -> garbage in the UI log
@@ -85,20 +93,23 @@ def main():
     import numpy as np
     from PIL import Image
 
-    print("[ONNX] Chargement du modele...", flush=True)
+    print(tr("[ONNX] Chargement du modele...", "[ONNX] Loading model..."), flush=True)
     try:
         so = ort.SessionOptions()
         so.log_severity_level = 4
         sess = ort.InferenceSession(model_path, so, providers=providers)
     except Exception as e:
-        print(f"[ONNX] ERREUR chargement : {e}", flush=True)
+        print(tr(f"[ONNX] ERREUR chargement : {e}", f"[ONNX] Loading error: {e}"), flush=True)
         sys.exit(1)
-    print(f"[ONNX] Providers actifs = {sess.get_providers()}", flush=True)
+    print(tr(f"[ONNX] Providers actifs = {sess.get_providers()}", f"[ONNX] Active providers = {sess.get_providers()}"), flush=True)
     if "CUDAExecutionProvider" in providers and "CUDAExecutionProvider" not in sess.get_providers():
-        print(f"[ONNX] ⚠ GPU refusé par onnxruntime {ort.__version__} → calcul sur CPU (lent). "
-              "onnxruntime-gpu >= 1.27 est compilé pour CUDA 13 (incompatible avec PyTorch CUDA 12 "
-              "et les GPU Pascal) : Paramètres → « Installer / Réinstaller dépendances » remet la "
-              "bonne version.", flush=True)
+        print(tr(
+            f"[ONNX] ⚠ GPU refusé par onnxruntime {ort.__version__} → calcul sur CPU (lent). "
+            "onnxruntime-gpu >= 1.27 est compilé pour CUDA 13 (incompatible avec PyTorch CUDA 12 "
+            "et les GPU Pascal) : Paramètres → « Installer / Réinstaller dépendances » remet la "
+            "bonne version.",
+            f"[ONNX] ⚠ onnxruntime {ort.__version__} rejected the GPU → using the CPU (slow). onnxruntime-gpu >= 1.27 is built for CUDA 13 (incompatible with PyTorch CUDA 12 and Pascal GPUs). Use Settings → Install / Reinstall dependencies to restore the compatible version.",
+        ), flush=True)
 
     img = Image.open(input_path).convert("RGB")
     img_np = np.array(img).astype(np.float32) / 255.0
@@ -112,7 +123,7 @@ def main():
     try:
         out_np = sess.run(None, {inp_name: img_t})[0]
     except Exception as e:
-        print(f"[ONNX] ERREUR inference : {e}", flush=True)
+        print(tr(f"[ONNX] ERREUR inference : {e}", f"[ONNX] Inference error: {e}"), flush=True)
         sys.exit(1)
 
     out_np = out_np.astype(np.float32).squeeze(0).clip(0, 1)  # [3,H,W]
@@ -120,7 +131,7 @@ def main():
 
     os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
     _save_output(out_np, output_path, out_format, bit_depth, quality)
-    print(f"[ONNX] Sauvegarde : {output_path}", flush=True)
+    print(tr(f"[ONNX] Sauvegarde : {output_path}", f"[ONNX] Saving: {output_path}"), flush=True)
 
 
 if __name__ == "__main__":

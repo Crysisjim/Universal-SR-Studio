@@ -115,7 +115,7 @@ class _Module(QFrame):
                 g.setText(tr("Régl.", "Set."))
             g.setStyleSheet('background:#2ecc71; border:none; border-radius:4px;')
             g.clicked.connect(gear_fn); hdr.addWidget(g)
-        rst = QPushButton("Reset"); rst.setFixedHeight(22)
+        rst = QPushButton(tr("Réinitialiser", "Reset")); rst.setFixedHeight(22)
         rst.setToolTip(tr('Réinitialiser ce module à ses valeurs par défaut', 'Reset this module to defaults'))
         rst.setStyleSheet('background:#444; color:#fff; border:none; border-radius:4px; padding:1px 10px; font-size:11px;')
         rst.clicked.connect(reset_fn); hdr.addWidget(rst)
@@ -269,7 +269,7 @@ class _BatchWorker(QThread):
                                 img = Image.fromarray((arr * 255.0).clip(0, 255).astype(_np.uint8), mode="RGB")
                                 native_ok = True
                             except Exception as _e:
-                                self.line.emit(f"[AA natif] {_e}")
+                                self.line.emit(tr(f"[AA natif] {_e}", f"[Native AA] {_e}"))
                         if not ok and not native_ok:
                             # F35: no VapourSynth result and no native fallback (EEDI3, or the
                             # fallback failed): the directional AA of the chain runs instead
@@ -356,7 +356,7 @@ class PostProcessTab(QWidget):
         # ── header + GPU panel ──
         head = QHBoxLayout()
         lc = QVBoxLayout(); lc.setSpacing(0)
-        t = QLabel("Post Processing"); t.setObjectName("title"); lc.addWidget(t)
+        t = QLabel(tr("Post-traitement", "Post Processing")); t.setObjectName("title"); lc.addWidget(t)
         sub = QLabel(tr("Chaîne de post-traitement : Temporal Fix, Undistort, couleur, netteté, redimensionnement.",
                         "Post-processing chain: Temporal Fix, Undistort, color, sharpening, resizing."))
         sub.setStyleSheet("color:#888;"); lc.addWidget(sub)
@@ -439,7 +439,7 @@ class PostProcessTab(QWidget):
             'QPushButton:pressed{background:#22a35a; padding-top:10px;}'
             'QPushButton:disabled{background:#2f4a3a; color:#8aa;}')
         self.btn_run.clicked.connect(self._run); rr.addWidget(self.btn_run, 1)
-        self.btn_stop = QPushButton("⏹ Stop"); self.btn_stop.setEnabled(False); self.btn_stop.setFixedWidth(100)
+        self.btn_stop = QPushButton(tr("⏹ Arrêter", "⏹ Stop")); self.btn_stop.setEnabled(False); self.btn_stop.setFixedWidth(100)
         self.btn_stop.setStyleSheet(
             'QPushButton{background:#e74c3c; color:#fff; border:none; border-radius:6px; padding:8px;'
             ' font-weight:700; font-family:"Segoe UI Emoji"; font-size:13px;}'
@@ -818,7 +818,10 @@ class PostProcessTab(QWidget):
     # ── pickers ──
     def _pick_image(self):
         p, _ = QFileDialog.getOpenFileName(self, "Image", self.src_edit.text() or "",
-                                           "Images (*.png *.jpg *.jpeg *.webp *.tiff *.tif *.bmp);;Tous (*.*)")
+                                           tr(
+                                               "Images (*.png *.jpg *.jpeg *.webp *.tiff *.tif *.bmp);;Tous (*.*)",
+                                               "Images (*.png *.jpg *.jpeg *.webp *.tiff *.tif *.bmp);;All (*.*)",
+                                           ))
         if p:
             self.src_edit.setText(p); self.settings.set("pp_src", p); self._load_preview(p)
 
@@ -941,7 +944,7 @@ class PostProcessTab(QWidget):
         self.settings.set("pp_src", src); self.settings.set("pp_out", self.out_edit.text().strip())
         self.settings.set("pp_same", self.same_folder.isChecked()); self.settings.set("pp_subfolder", self.subfolder.isChecked())
         self.log.clear(); self.prog.setValue(0)
-        self.btn_run.setEnabled(False); self.btn_stop.setEnabled(True); self.btn_stop.setText("⏹ Stop")
+        self.btn_run.setEnabled(False); self.btn_stop.setEnabled(True); self.btn_stop.setText(tr("⏹ Arrêter", "⏹ Stop"))
         self.toolProgress.emit(0)
         self._stop = threading.Event()
         tf_cfg = {
@@ -978,7 +981,7 @@ class PostProcessTab(QWidget):
             pass
 
     def _batch_done(self, n, total):
-        self.btn_run.setEnabled(True); self.btn_stop.setEnabled(False); self.btn_stop.setText("⏹ Stop")
+        self.btn_run.setEnabled(True); self.btn_stop.setEnabled(False); self.btn_stop.setText(tr("⏹ Arrêter", "⏹ Stop"))
         notes = list(getattr(self._worker, "notes", []) or [])
         ok = bool(total) and n == total and not notes
         if total:

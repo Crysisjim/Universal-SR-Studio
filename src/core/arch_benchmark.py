@@ -37,6 +37,11 @@ import subprocess
 import argparse
 from pathlib import Path
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 # Racine moteur : ~/USRS (seul dossier généré/utilisé par l'app).
 try:
     from src.core.engine_paths import base_engine_path as _ebp
@@ -826,7 +831,10 @@ def run_benchmark_arch(
         try:
             proc.wait(timeout=timeout_sec)
         except subprocess.TimeoutExpired:
-            print(f"  [{arch_name}] timeout ({timeout_sec}s) — killing process", flush=True)
+            print(tr(
+                f"  [{arch_name}] délai dépassé ({timeout_sec}s) — processus arrêté",
+                f"  [{arch_name}] timeout ({timeout_sec}s) — killing process",
+            ), flush=True)
             proc.terminate()
             try:
                 proc.wait(timeout=10)
@@ -908,7 +916,10 @@ def run_benchmark_arch(
             )
         else:
             result["upscale_test"] = {"status": "skip", "reason": "model checkpoint not found"}
-            print(f"  [{arch_name}] checkpoint not found at {models_dir}", flush=True)
+            print(tr(
+                f"  [{arch_name}] checkpoint introuvable dans {models_dir}",
+                f"  [{arch_name}] checkpoint not found at {models_dir}",
+            ), flush=True)
 
     return result
 
@@ -1038,14 +1049,14 @@ def main():
     if args.list:
         for _k in ARCHS_TO_TEST:
             print(f"  {_k}")
-        print(f"\n{len(ARCHS_TO_TEST)} archs")
+        print(tr(f"\n{len(ARCHS_TO_TEST)} architectures", f"\n{len(ARCHS_TO_TEST)} architectures available"))
         sys.exit(0)
 
     if not NEOSR_PYTHON.exists():
-        print(f"[Benchmark] ERROR: neosr venv not found: {NEOSR_PYTHON}")
+        print(tr(f"[Benchmark] ERREUR : venv NeoSR introuvable : {NEOSR_PYTHON}", f"[Benchmark] ERROR: neosr venv not found: {NEOSR_PYTHON}"))
         sys.exit(1)
     if not TRAIN_SCRIPT.exists():
-        print(f"[Benchmark] ERROR: train.py not found: {TRAIN_SCRIPT}")
+        print(tr(f"[Benchmark] ERREUR : train.py introuvable : {TRAIN_SCRIPT}", f"[Benchmark] ERROR: train.py not found: {TRAIN_SCRIPT}"))
         sys.exit(1)
 
     output_dir = Path(args.output_dir)
@@ -1087,7 +1098,7 @@ def main():
         archs = {k: v for k, v in ARCHS_TO_TEST.items() if k in selected}
         unknown = [a for a in selected if a not in ARCHS_TO_TEST]
         if unknown:
-            print(f"[Benchmark] WARNING: unknown arch(es): {unknown}")
+            print(tr(f"[Benchmark] ATTENTION : architecture(s) inconnue(s) : {unknown}", f"[Benchmark] WARNING: unknown arch(es): {unknown}"))
     else:
         archs = ARCHS_TO_TEST
 
@@ -1097,13 +1108,13 @@ def main():
     mode_names = [m["label"] for m in precision_modes]
     total_runs = len(archs) * len(precision_modes)
     print(f"\n{'=' * 70}")
-    print(f"  neosr Benchmark — {machine.upper()} mode — GPU: {gpu_name}")
+    print(tr(f"  Benchmark NeoSR — mode {machine.upper()} — GPU : {gpu_name}", f"  neosr Benchmark — {machine.upper()} mode — GPU: {gpu_name}"))
     print(f"  {ts}")
     print(f"  Archs  : {list(archs.keys())}")
-    print(f"  Modes  : {mode_names}  ({total_runs} total runs)")
+    print(tr(f"  Modes  : {mode_names}  ({total_runs} tests au total)", f"  Modes  : {mode_names}  ({total_runs} total runs)"))
     print(f"  N iter : {args.n_iter}  |  Timeout: {args.timeout}s  |  Val/PSNR: {args.enable_val}")
-    print(f"  Test image: {test_image.name}")
-    print(f"  Output: {output_dir}")
+    print(tr(f"  Image de test : {test_image.name}", f"  Test image: {test_image.name}"))
+    print(tr(f"  Sortie : {output_dir}", f"  Output: {output_dir}"))
     print(f"{'=' * 70}\n")
 
     all_results = []
@@ -1176,10 +1187,10 @@ def _save_results(results: list[dict], output_dir: Path, ts_file: str,
             f.write(report)
             f.write("\n\n")
         print(report, flush=True)
-        print(f"\nResults saved:")
+        print(tr(f"\nRésultats sauvegardés :", f"\nResults saved:"))
         print(f"  {json_path}")
         print(f"  {txt_path}")
-        print(f"  {history_path}  (cumulative)")
+        print(tr(f"  {history_path}  (cumulé)", f"  {history_path}  (cumulative)"))
 
 
 if __name__ == "__main__":

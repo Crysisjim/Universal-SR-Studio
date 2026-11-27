@@ -397,7 +397,7 @@ class _GpuMiniPanel(QFrame):
                       "#e74c3c" if temp > 85 else "#f39c12" if temp > 70 else "#2ecc71")
         except Exception:
             for key, (_b, val) in self.bars.items():
-                val.setText("no GPU" if key == "vram" else "—")
+                val.setText(tr("aucun GPU", "no GPU") if key == "vram" else "—")
 
     def stop(self):
         self._timer.stop()
@@ -626,7 +626,10 @@ class TempFixDialog(QDialog):
         self.settings = settings; self.tf = tf
         self.setWindowTitle(tr("Réglages Temporal Fix", "Temporal Fix Settings")); self.setModal(True)
         v = QVBoxLayout(self)
-        t = QLabel("Temporal Fix — Post-processing"); t.setStyleSheet("color:#9B59B6; font-weight:700; font-size:14px;")
+        t = QLabel(tr(
+            "Temporal Fix — Post-traitement",
+            "Temporal Fix — Post-processing",
+        )); t.setStyleSheet("color:#9B59B6; font-weight:700; font-size:14px;")
         v.addWidget(t)
         v.addWidget(QLabel(tr("Réduction du scintillement SR sur séquences vidéo.\n"
                            "Blend adaptatif : zones statiques lissées, zones mobiles conservées.", "Reduces SR flicker on video sequences.\nAdaptive blend: static areas smoothed, moving areas preserved.")))
@@ -650,10 +653,10 @@ class TempFixDialog(QDialog):
         h = QLabel(tr("Algorithme Temporal Fix :", "Temporal Fix algorithm:")); h.setStyleSheet("font-weight:700;"); v.addWidget(h)
         var0, bk0 = _parse_mode(tf.get("tempfix_mode", "classic"))
         self._vrev = {v: k for k, v in _VARIANTS_TF.items()}; self._brev = {v: k for k, v in _BACKENDS.items()}
-        vr = QHBoxLayout(); vr.addWidget(QLabel("Variante:"))
+        vr = QHBoxLayout(); vr.addWidget(QLabel(tr("Variante:", "Variant:")))
         self.variant = QComboBox(); self.variant.addItems(list(_VARIANTS_TF.values()))
         self.variant.setCurrentText(_VARIANTS_TF.get(var0, _VARIANTS_TF["classic"])); vr.addWidget(self.variant, 1); v.addLayout(vr)
-        br = QHBoxLayout(); br.addWidget(QLabel("Backend:"))
+        br = QHBoxLayout(); br.addWidget(QLabel(tr("Moteur :", "Backend:")))
         self.backend = QComboBox(); self.backend.addItems(list(_BACKENDS.values()))
         self.backend.setCurrentText(_BACKENDS.get(bk0, _BACKENDS["pytorch"])); br.addWidget(self.backend, 1); v.addLayout(br)
 
@@ -740,10 +743,10 @@ class UndistortDialog(QDialog):
         h = QLabel(tr("Algorithme Undistort :", "Undistort algorithm:")); h.setStyleSheet("font-weight:700;"); v.addWidget(h)
         var0, bk0 = _parse_mode(tf.get("undistort_mode", "classic"))
         self._vrev = {v: k for k, v in _VARIANTS_UD.items()}; self._brev = {v: k for k, v in _BACKENDS.items()}
-        vr = QHBoxLayout(); vr.addWidget(QLabel("Variante:"))
+        vr = QHBoxLayout(); vr.addWidget(QLabel(tr("Variante:", "Variant:")))
         self.variant = QComboBox(); self.variant.addItems(list(_VARIANTS_UD.values()))
         self.variant.setCurrentText(_VARIANTS_UD.get(var0, _VARIANTS_UD["classic"])); vr.addWidget(self.variant, 1); v.addLayout(vr)
-        br = QHBoxLayout(); br.addWidget(QLabel("Backend:"))
+        br = QHBoxLayout(); br.addWidget(QLabel(tr("Moteur :", "Backend:")))
         self.backend = QComboBox(); self.backend.addItems(list(_BACKENDS.values()))
         self.backend.setCurrentText(_BACKENDS.get(bk0, _BACKENDS["pytorch"])); br.addWidget(self.backend, 1); v.addLayout(br)
 
@@ -1700,7 +1703,7 @@ class QuickUpscalePage(QWidget):
         root = QVBoxLayout(self); root.setContentsMargins(16, 14, 16, 12); root.setSpacing(4)
         hdr = QHBoxLayout(); root.addLayout(hdr)
         left = QVBoxLayout(); left.setSpacing(0)
-        t = QLabel("Quick Upscale"); t.setObjectName("title"); left.addWidget(t)
+        t = QLabel(tr("Upscale rapide", "Quick Upscale")); t.setObjectName("title"); left.addWidget(t)
         sub = QLabel(tr("Upscaler une image ou un dossier avec un modèle entraîné.",
                         "Upscale an image or a folder with a trained model."))
         sub.setStyleSheet("color:#888;"); left.addWidget(sub)
@@ -1806,12 +1809,20 @@ class QuickUpscalePage(QWidget):
         o2.addWidget(QLabel(tr("Scale :", "Scale:")))
         self.scale = QComboBox(); self.scale.addItems(["Auto", "1", "2", "3", "4", "8"]); self.scale.setFixedWidth(70)
         self.scale.setCurrentText(settings.get("ups_scale", "Auto")); o2.addWidget(self.scale)
-        self.scale.setToolTip(tr("Facteur d'agrandissement. « Auto » = lu depuis le modèle (recommandé).\n"
-                                 "Upscale factor. 'Auto' = read from the model (recommended).",
+        self.scale.setToolTip(tr("Facteur d'agrandissement. « Auto » = lu depuis le modèle (recommandé).",
                                  "Upscale factor. 'Auto' = read from the model (recommended)."))
         o2.addWidget(QLabel(tr("Tile :", "Tile:")))
-        self.tile = QComboBox(); self.tile.addItems(["Auto", "128", "192", "256", "384", "512", "768", "1024", "0 (pas de tile)"])
-        self.tile.setFixedWidth(110); self.tile.setCurrentText(settings.get("ups_tile", "Auto")); o2.addWidget(self.tile)
+        self.tile = QComboBox(); self.tile.addItems(["Auto", "128", "192", "256", "384", "512", "768", "1024", tr(
+            "0 (pas de tile)",
+            "0 (no tiling)",
+        )])
+        self.tile.setFixedWidth(110)
+        saved_tile = str(settings.get("ups_tile", "Auto"))
+        if saved_tile.startswith("0"):
+            self.tile.setCurrentIndex(self.tile.count() - 1)
+        else:
+            self.tile.setCurrentText(saved_tile)
+        o2.addWidget(self.tile)
         self.tile.setToolTip(tr("Découpe l'image en tuiles pour économiser la VRAM.\n"
                                 "↓ tuile = moins de VRAM mais plus lent et risque de coutures · "
                                 "↑ tuile = plus rapide mais + de VRAM · 0 = image entière d'un coup.\n"
@@ -1865,7 +1876,7 @@ class QuickUpscalePage(QWidget):
         o3 = QHBoxLayout(); o3.setSpacing(12); root.addLayout(o3); o3.addStretch(1)
         self.persistent = QCheckBox(tr("Subprocess persistant", "Persistent subprocess")); self.persistent.setChecked(_b(settings, "ups_persistent", False))
         o3.addWidget(self.persistent); o3.addWidget(self._vsep())
-        self.dandere = QCheckBox("Skip frames"); self.dandere.setChecked(_b(settings, "ups_dandere", False))
+        self.dandere = QCheckBox(tr("Ignorer les frames", "Skip frames")); self.dandere.setChecked(_b(settings, "ups_dandere", False))
         self.dandere.toggled.connect(self._on_dandere); o3.addWidget(self.dandere)
         _dandere_thr_tip = tr(
             "Skip frames : une frame est traitée comme identique à la précédente (upscale sauté, "
@@ -2025,7 +2036,7 @@ class QuickUpscalePage(QWidget):
             'QPushButton:pressed{background:#22a35a; padding-top:11px;}'
             'QPushButton:disabled{background:#2f4a3a; color:#8aa;}')
         self.btn_run.clicked.connect(self._run); rr.addWidget(self.btn_run, 1)
-        self.btn_stop = QPushButton("⏹ Stop"); self.btn_stop.setEnabled(False); self.btn_stop.setFixedWidth(110)
+        self.btn_stop = QPushButton(tr("⏹ Arrêter", "⏹ Stop")); self.btn_stop.setEnabled(False); self.btn_stop.setFixedWidth(110)
         self.btn_stop.setToolTip(tr("Arrête l'upscale en cours.", "Stops the current upscale."))
         self.btn_stop.setStyleSheet(
             'QPushButton{background:#e74c3c; color:#fff; border:none; border-radius:6px; padding:9px;'
@@ -2142,7 +2153,10 @@ class QuickUpscalePage(QWidget):
 
     def _pick_image(self):
         p, _ = QFileDialog.getOpenFileName(self, "Image", self.inp.text() or "",
-                                           "Images (*.png *.jpg *.jpeg *.webp *.bmp *.tiff *.tif);;Tous (*.*)")
+                                           tr(
+                                               "Images (*.png *.jpg *.jpeg *.webp *.bmp *.tiff *.tif);;Tous (*.*)",
+                                               "Images (*.png *.jpg *.jpeg *.webp *.bmp *.tiff *.tif);;All (*.*)",
+                                           ))
         if p:
             self.inp.setText(p); self.settings.set("ups_last_input", p)
 
@@ -2276,7 +2290,7 @@ class QuickUpscalePage(QWidget):
                      ("ups_reassemble_video", self.reassemble_video.isChecked())):
             s.set(k, w)
         s.set("ups_serialize_start", str(ser_start))
-        s.set("ups_scale", self.scale.currentText()); s.set("ups_tile", self.tile.currentText())
+        s.set("ups_scale", self.scale.currentText()); s.set("ups_tile", "0" if self.tile.currentText().startswith("0") else self.tile.currentText())
         s.set("ups_tile_pad", self.tile_pad.currentText()); s.set("ups_format", self.fmt.currentText())
         s.set("ups_bitdepth", self.bitdepth.currentText()); s.set("ups_quality", self.quality.currentText())
         s.set("ups_dandere_threshold", self.dandere_thr.text().strip())
@@ -2381,7 +2395,7 @@ class QuickUpscalePage(QWidget):
 
         self._is_batch = os.path.isdir(inp) or video_input
         self.log.clear(); self.prog.setValue(0); self.prog_pct.setText("0%"); self.timing.setText("")
-        self.btn_run.setEnabled(False); self.btn_stop.setEnabled(True); self.btn_stop.setText("⏹ Stop")
+        self.btn_run.setEnabled(False); self.btn_stop.setEnabled(True); self.btn_stop.setText(tr("⏹ Arrêter", "⏹ Stop"))
         self.toolProgress.emit(0)
         self._stop_event = threading.Event()
         self.worker = _UpscaleWorker(opts, self._stop_event)
@@ -2419,7 +2433,7 @@ class QuickUpscalePage(QWidget):
 
     def _done(self, ok, msg):
         self.log.appendPlainText(("✅ " if ok else "⚠ ") + msg)
-        self.btn_run.setEnabled(True); self.btn_stop.setEnabled(False); self.btn_stop.setText("⏹ Stop")
+        self.btn_run.setEnabled(True); self.btn_stop.setEnabled(False); self.btn_stop.setText(tr("⏹ Arrêter", "⏹ Stop"))
         self.worker = None; self._stop_event = None
         self.toolFinished.emit(bool(ok))
         try:

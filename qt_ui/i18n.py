@@ -14,12 +14,16 @@ tab by tab — every `tr(...)` added moves more of the UI under the language swi
 """
 from __future__ import annotations
 
-_LANG = "fr"
+import os
+
+
+_LANG = "en" if os.environ.get("USRS_UI_LANG") == "en" else "fr"
 
 
 def set_lang(code: str) -> None:
     global _LANG
     _LANG = "en" if str(code).lower().startswith("en") else "fr"
+    os.environ["USRS_UI_LANG"] = _LANG
 
 
 def get_lang() -> str:

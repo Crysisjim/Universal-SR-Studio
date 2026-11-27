@@ -29,6 +29,11 @@ import subprocess
 import argparse
 from pathlib import Path
 
+if __package__:
+    from .translations import script_tr as tr
+else:
+    from translations import script_tr as tr
+
 # Racine moteur : ~/USRS (seul dossier généré/utilisé par l'app).
 try:
     from src.core.engine_paths import base_engine_path as _ebp
@@ -226,64 +231,64 @@ def _sched_knee(n_iter: int) -> str:
 
 FEATURE_LIST = [
     # ── Losses pixel ─────────────────────────────────────────────────────────
-    _f("loss_charbonnier", "CharbonnierLoss (baseline)",        "losses_pixel", "charbonnier"),
+    _f("loss_charbonnier", tr("CharbonnierLoss (référence)", "CharbonnierLoss (baseline)"), "losses_pixel", "charbonnier"),
     _f("loss_l1",          "L1Loss",                             "losses_pixel", "l1"),
     _f("loss_mse",         "MSELoss (L2)",                       "losses_pixel", "mse"),
-    _f("loss_fft",         "FFTLoss (frequency domain L1)",      "losses_pixel", "fft"),
-    _f("loss_luma",        "LumaLoss L1 (Y channel)",            "losses_pixel", "luma"),
-    _f("loss_color",       "ColorLoss L1 (UV chrominance)",      "losses_pixel", "color"),
-    _f("loss_hsluv",       "HSLuvLoss L1 (HSLuv color space)",   "losses_pixel", "hsluv"),
-    _f("loss_average",     "AverageLoss L1 (avg pool)",          "losses_pixel", "average"),
-    _f("loss_bicubic",     "BicubicLoss L1 (bicubic downsample)","losses_pixel", "bicubic"),
-    _f("loss_psnr",        "PSNRLoss (differentiable PSNR)",     "losses_pixel", "psnr"),
+    _f("loss_fft",         tr("FFTLoss (L1 dans le domaine fréquentiel)", "FFTLoss (frequency domain L1)"), "losses_pixel", "fft"),
+    _f("loss_luma",        tr("LumaLoss L1 (canal Y)", "LumaLoss L1 (Y channel)"), "losses_pixel", "luma"),
+    _f("loss_color",       tr("ColorLoss L1 (chrominance UV)", "ColorLoss L1 (UV chrominance)"), "losses_pixel", "color"),
+    _f("loss_hsluv",       tr("HSLuvLoss L1 (espace couleur HSLuv)", "HSLuvLoss L1 (HSLuv color space)"), "losses_pixel", "hsluv"),
+    _f("loss_average",     tr("AverageLoss L1 (moyennage)", "AverageLoss L1 (avg pool)"), "losses_pixel", "average"),
+    _f("loss_bicubic",     tr("BicubicLoss L1 (réduction bicubique)", "BicubicLoss L1 (bicubic downsample)"), "losses_pixel", "bicubic"),
+    _f("loss_psnr",        tr("PSNRLoss (PSNR différentiable)", "PSNRLoss (differentiable PSNR)"), "losses_pixel", "psnr"),
     # ── Losses SSIM ──────────────────────────────────────────────────────────
     _f("loss_ssim",     "SSIMLoss",                "losses_ssim", "ssim"),
-    _f("loss_mssim",    "MSSIMLoss (multi-scale)", "losses_ssim", "mssim"),
+    _f("loss_mssim",    tr("MSSIMLoss (multi-échelle)", "MSSIMLoss (multi-scale)"), "losses_ssim", "mssim"),
     _f("loss_msssiml1", "MSSSIML1Loss (MS-SSIM+L1)","losses_ssim","msssiml1"),
     # ── Losses perceptual ────────────────────────────────────────────────────
-    _f("loss_perc_conv", "PerceptualLoss conv layers l1 (VGG19)", "losses_perceptual", "perc_conv"),
-    _f("loss_perc_relu", "PerceptualLoss relu layers pd (VGG19)", "losses_perceptual", "perc_relu"),
+    _f("loss_perc_conv", tr("PerceptualLoss l1 sur les couches conv (VGG19)", "PerceptualLoss conv layers l1 (VGG19)"), "losses_perceptual", "perc_conv"),
+    _f("loss_perc_relu", tr("PerceptualLoss pd sur les couches relu (VGG19)", "PerceptualLoss relu layers pd (VGG19)"), "losses_perceptual", "perc_relu"),
     # ── Losses quality ───────────────────────────────────────────────────────
-    _f("loss_ncc",   "NCCLoss (Normalized Cross-Corr)",  "losses_quality", "ncc"),
-    _f("loss_cosim", "CosimLoss (Cosine Similarity)",    "losses_quality", "cosim"),
-    _f("loss_flip",  "FLIPLoss (NVIDIA FLIP perceptual)","losses_quality", "flip"),
-    _f("loss_gv",    "GradientVarianceLoss (patch GV)",  "losses_quality", "gv"),
-    _f("loss_ff",    "FFLoss (Focal Frequency)",          "losses_quality", "ff"),
+    _f("loss_ncc",   tr("NCCLoss (corrélation croisée normalisée)", "NCCLoss (Normalized Cross-Corr)"), "losses_quality", "ncc"),
+    _f("loss_cosim", tr("CosimLoss (similarité cosinus)", "CosineLoss / CosimLoss (Cosine Similarity)"), "losses_quality", "cosim"),
+    _f("loss_flip",  tr("FLIPLoss (perte perceptuelle NVIDIA FLIP)", "FLIPLoss (NVIDIA FLIP perceptual)"), "losses_quality", "flip"),
+    _f("loss_gv",    tr("GradientVarianceLoss (variance de gradient par patch)", "GradientVarianceLoss (patch GV)"), "losses_quality", "gv"),
+    _f("loss_ff",    tr("FFLoss (fréquence focale)", "FFLoss (Focal Frequency)"), "losses_quality", "ff"),
     # ── Losses advanced (VGG/pretrain) ───────────────────────────────────────
     _f("loss_dists",  "DISTSLoss (structure+texture, VGG16)",  "losses_advanced", "dists"),
-    _f("loss_adists", "ADISTSLoss (attention DISTS, VGG16)",   "losses_advanced", "adists"),
-    _f("loss_ctx",    "ContextualLoss (unaligned, VGG19)",     "losses_advanced", "ctx"),
+    _f("loss_adists", tr("ADISTSLoss (DISTS avec attention, VGG16)", "ADISTSLoss (attention DISTS, VGG16)"), "losses_advanced", "adists"),
+    _f("loss_ctx",    tr("ContextualLoss (données non alignées, VGG19)", "ContextualLoss (unaligned, VGG19)"), "losses_advanced", "ctx"),
     # ── Optimizers ───────────────────────────────────────────────────────────
-    _f("optim_adam",   "Adam optimizer",              "optimizer", optim_block=_OPTIM_ADAM),
-    _f("optim_adan",   "Adan optimizer",              "optimizer", optim_block=_OPTIM_ADAN),
-    _f("optim_adamwsf","AdamWScheduleFree (no sched)","optimizer", optim_block=_OPTIM_ADAMWSF),
-    _f("optim_adansf", "AdanScheduleFree (no sched)", "optimizer", optim_block=_OPTIM_ADANSF),
+    _f("optim_adam",    tr("Optimiseur Adam", "Adam optimizer"), "optimizer", optim_block=_OPTIM_ADAM),
+    _f("optim_adan",    tr("Optimiseur Adan", "Adan optimizer"), "optimizer", optim_block=_OPTIM_ADAN),
+    _f("optim_adamwsf", tr("AdamWScheduleFree (sans scheduler)", "AdamWScheduleFree (no sched)"), "optimizer", optim_block=_OPTIM_ADAMWSF),
+    _f("optim_adansf",  tr("AdanScheduleFree (sans scheduler)", "AdanScheduleFree (no sched)"), "optimizer", optim_block=_OPTIM_ADANSF),
     # ── Schedulers ───────────────────────────────────────────────────────────
     _f("sched_cosine", "CosineAnnealingRestartLR (2 cycles)", "scheduler", sched_fn=_sched_cosine),
-    _f("sched_knee",   "KneeLR (warmup→linear decay)",         "scheduler", sched_fn=_sched_knee),
+    _f("sched_knee",   tr("KneeLR (montée progressive puis décroissance linéaire)", "KneeLR (warmup→linear decay)"), "scheduler", sched_fn=_sched_knee),
     # ── Precision variants ───────────────────────────────────────────────────
     _f("prec_bf16_nocl",  "BF16 AMP + channels_last=false",
        "precision", channels_last=False),
     _f("prec_fp16",       "FP16 AMP (amp_bf16=false)",
        "precision", amp_bf16=False),
-    _f("prec_noamp",      "No AMP (fp32 training)",
+    _f("prec_noamp",      tr("Sans AMP (entraînement FP32)", "No AMP (fp32 training)"),
        "precision", use_amp=False, amp_bf16=False),
     _f("prec_fastmatmul", "BF16 AMP + fast_matmul=true",
        "precision", fast_matmul=True),
-    _f("prec_compile",    "BF16 AMP + torch.compile (default mode)",
+    _f("prec_compile",    tr("BF16 AMP + torch.compile (mode par défaut)", "BF16 AMP + torch.compile (default mode)"),
        "precision", use_compile=True),
 
     # ── Sprint 19/20 — Nouvelles features ────────────────────────────────────
 
     # SparK Perceptual Loss (InceptionNext features, Redux uniquement)
     # spark_fd: InceptionNext downsample aggressif → besoin lq≥128 (sinon kernel 4>spatial 3)
-    _f("loss_spark_fd",   "SparkLoss Fourier Domain (InceptionNext backbone)",
+    _f("loss_spark_fd",   tr("SparkLoss dans le domaine de Fourier (InceptionNext)", "SparkLoss Fourier Domain (InceptionNext backbone)"),
        "losses_advanced", "spark_fd", lq_size_override=128),
-    _f("loss_spark_charb","SparkLoss Charbonnier (InceptionNext backbone)",
+    _f("loss_spark_charb", tr("SparkLoss Charbonnier (InceptionNext)", "SparkLoss Charbonnier (InceptionNext backbone)"),
        "losses_advanced", "spark_charbonnier"),
 
     # Bicubic dataset — run AVANT eco_training pour générer un checkpoint compact réutilisable
-    _f("dataset_bicubic", "Bicubic dataset mode (pairedimagedataset, LQ=GT)",
+    _f("dataset_bicubic", tr("Dataset bicubique (pairedimagedataset, LQ=GT)", "Bicubic dataset mode (pairedimagedataset, LQ=GT)"),
        "training_mode",
        dataset_mode="bicubic",
        keep_exp_dir=True),   # checkpoint gardé pour eco_pretrain_auto
@@ -291,7 +296,7 @@ FEATURE_LIST = [
     # ECO Training Mode — blending weights with pretrained reference
     # eco_pretrain_auto=True : cherche auto le checkpoint RFeat_dataset_bicubic généré ci-dessus
     # Si absent : ECO log warning, training continue sans blend (comportement de fallback)
-    _f("eco_training",    "ECO Training Mode (α=0.05, weight blending — pretrain=RFeat_dataset_bicubic)",
+    _f("eco_training", tr("Entraînement ECO (α=0.05, mélange des poids — pretrain=RFeat_dataset_bicubic)", "ECO Training Mode (α=0.05, weight blending — pretrain=RFeat_dataset_bicubic)"),
        "training_mode",
        extra_train_fields="  eco: true\n  eco_alpha: 0.05\n",
        eco_pretrain_auto=True),
@@ -299,7 +304,7 @@ FEATURE_LIST = [
     # ── Tests perso : SPANPlus Deband_HARD comme modèle de référence ─────────
     # bicubic_personal : même que dataset_bicubic mais avec upscale final via modèle perso
     _f("bicubic_personal",
-       "Bicubic dataset (pairedimagedataset) + upscale final SPANPlus Deband_HARD",
+       tr("Dataset bicubique (pairedimagedataset) + upscale final SPANPlus Deband_HARD", "Bicubic dataset (pairedimagedataset) + upscale final SPANPlus Deband_HARD"),
        "training_mode",
        dataset_mode="bicubic",
        keep_exp_dir=True,
@@ -308,7 +313,7 @@ FEATURE_LIST = [
     # eco_personal : ECO blending avec modèle perso comme pretrain + upscale final
     # Note : arch compact (SPAN) vs SPANPlus — si mismatch shape → status=error attendu
     _f("eco_personal",
-       "ECO (α=0.05) — pretrain=SPANPlus Deband_HARD + upscale final",
+       tr("ECO (α=0.05) — pretrain=SPANPlus Deband_HARD + upscale final", "ECO (α=0.05) — pretrain=SPANPlus Deband_HARD + upscale final"),
        "training_mode",
        extra_train_fields="  eco: true\n  eco_alpha: 0.05\n",
        eco_pretrain_path=str(_PERSONAL_MODEL),
@@ -432,7 +437,10 @@ def _display_training_line(raw: str, arch: str) -> None:
         if "Start training from epoch" in raw_s:
             ts_m = _RE_TS_DISP.search(raw)
             ts   = ts_m.group(1) if ts_m else ""
-            print(f"{_CC}[{arch}]{_C0} {_CD}{ts}{_C0} | {_CD}Démarrage entraînement...{_C0}",
+            print(tr(
+                f"{_CC}[{arch}]{_C0} {_CD}{ts}{_C0} | {_CD}Démarrage entraînement...{_C0}",
+                f"{_CC}[{arch}]{_C0} {_CD}{ts}{_C0} | {_CD}Starting training...{_C0}",
+            ),
                   flush=True)
         elif raw_s and ("error" in raw_s.lower() or "exception" in raw_s.lower()) \
                 and "logging error" not in raw_s.lower():
@@ -507,16 +515,25 @@ def _make_yaml(cfg: dict, n_iter: int, train_gt: str, val_gt: str, val_lq: str,
             print(f"\033[96m[eco_pretrain_path]\033[0m Pretrain direct : {eco_ckpt}", flush=True)
             extra_path = extra_path + f"  eco_pretrain_g: '{eco_ckpt}'\n"
         else:
-            print(f"\033[93m[eco_pretrain_path]\033[0m Fichier introuvable : {eco_ckpt}"
-                  " → ECO blending désactivé", flush=True)
+            print(tr(
+                f"\033[93m[eco_pretrain_path]\033[0m Fichier introuvable : {eco_ckpt}"
+                " → ECO blending désactivé",
+                f"\u001b[93m[eco_pretrain_path]\u001b[0m File not found: {eco_ckpt} → ECO blending disabled",
+            ), flush=True)
     elif cfg.get("eco_pretrain_auto"):
         eco_ckpt = _find_eco_pretrain(base_arch)
         if eco_ckpt:
-            print(f"\033[96m[eco_pretrain_auto]\033[0m Checkpoint trouvé : {eco_ckpt}", flush=True)
+            print(tr(
+                f"\033[96m[eco_pretrain_auto]\033[0m Checkpoint trouvé : {eco_ckpt}",
+                f"\u001b[96m[eco_pretrain_auto]\u001b[0m Checkpoint found: {eco_ckpt}",
+            ), flush=True)
             extra_path = extra_path + f"  eco_pretrain_g: '{eco_ckpt}'\n"
         else:
-            print(f"\033[93m[eco_pretrain_auto]\033[0m Aucun checkpoint RFeat_dataset_bicubic trouvé"
-                  " → ECO blending désactivé (fallback)", flush=True)
+            print(tr(
+                f"\033[93m[eco_pretrain_auto]\033[0m Aucun checkpoint RFeat_dataset_bicubic trouvé"
+                " → ECO blending désactivé (fallback)",
+                f"\u001b[93m[eco_pretrain_auto]\u001b[0m No RFeat_dataset_bicubic checkpoint found → ECO blending disabled",
+            ), flush=True)
 
     return _YAML_TEMPLATE.format(
         name=cfg["name"],
@@ -600,7 +617,10 @@ def _run_upscale_with_model(model_path: str, output_dir: Path) -> tuple[bool, st
             return True, str(out_path)
         else:
             err = combined.strip()[-300:]
-            print(f"\033[91m[upscale_final]\033[0m Échec : {err[:200]}", flush=True)
+            print(tr(
+                f"\033[91m[upscale_final]\033[0m Échec : {err[:200]}",
+                f"\u001b[91m[upscale_final]\u001b[0m Failed: {err[:200]}",
+            ), flush=True)
             return False, err
     except subprocess.TimeoutExpired:
         return False, "Upscale timeout (>180s)"
@@ -632,7 +652,7 @@ def run_feature_test(cfg: dict, n_iter: int, timeout: int,
     # Nettoie le dossier expérience résiduel d'un run précédent (--reset ne le fait pas)
     if exp_dir.exists():
         shutil.rmtree(exp_dir, ignore_errors=True)
-        print(f"[reset] {exp_dir.name} supprimé (run précédent)", flush=True)
+        print(tr(f"[reset] {exp_dir.name} supprimé (run précédent)", f"[reset] Removed {exp_dir.name} (previous run)"), flush=True)
 
     smi_readings: list = []
     stop_ev = threading.Event()
@@ -659,7 +679,10 @@ def run_feature_test(cfg: dict, n_iter: int, timeout: int,
             encoding="utf-8", errors="replace", bufsize=1,
             env=_env,
         )
-        print(f"{_CC}[{name}]{_C0} {_CD}Chargement dataset et modèle...{_C0}", flush=True)
+        print(tr(
+            f"{_CC}[{name}]{_C0} {_CD}Chargement dataset et modèle...{_C0}",
+            f"{_CC}[{name}]{_C0} {_CD}Loading dataset and model...{_C0}",
+        ), flush=True)
         output_lines: list[str] = []
         try:
             for line in proc.stdout:  # type: ignore
@@ -727,13 +750,19 @@ def run_feature_test(cfg: dict, n_iter: int, timeout: int,
     if exp_dir.exists() and not cfg.get("keep_exp_dir", False):
         shutil.rmtree(exp_dir, ignore_errors=True)
     elif exp_dir.exists() and cfg.get("keep_exp_dir", False):
-        print(f"[keep_exp_dir] {exp_dir.name} conservé (utilisé par eco_pretrain_auto)", flush=True)
+        print(tr(
+            f"[keep_exp_dir] {exp_dir.name} conservé (utilisé par eco_pretrain_auto)",
+            f"[keep_exp_dir] Keeping {exp_dir.name} (used by eco_pretrain_auto)",
+        ), flush=True)
     yaml_path.unlink(missing_ok=True)
 
     # ── Upscale final avec modèle perso (optionnel) ───────────────────────────
     upscale_mdl = cfg.get("upscale_model_path", "")
     if upscale_mdl and result["status"] == "ok":
-        print(f"\033[96m[upscale_final]\033[0m Lancement upscale avec {Path(upscale_mdl).name}...",
+        print(tr(
+            f"\033[96m[upscale_final]\033[0m Lancement upscale avec {Path(upscale_mdl).name}...",
+            f"\u001b[96m[upscale_final]\u001b[0m Upscaling with {Path(upscale_mdl).name}...",
+        ),
               flush=True)
         up_ok, up_info = _run_upscale_with_model(upscale_mdl, output_dir)
         result["upscale_ok"] = up_ok
@@ -774,7 +803,7 @@ def _update_coffre(result: dict, coffre_path: Path | None = None) -> None:
                     text += row + "\n"
         coffre_path.write_text(text, encoding="utf-8")
     except Exception as e:
-        print(f"[COFFRE] Erreur: {e}", flush=True)
+        print(tr(f"[COFFRE] Erreur: {e}", f"[VAULT] Error: {e}"), flush=True)
 
 
 def _format_report(results: list, gpu: str, n_iter: int, base_arch: str = "compact") -> str:
@@ -863,10 +892,13 @@ def main() -> None:
     print(f"[INFO] traiNNer-redux : {REDUX_PATH}", flush=True)
     print(f"[INFO] Python venv    : {REDUX_PYTHON}", flush=True)
     if not REDUX_PATH.exists():
-        print(f"[ERREUR] Dossier traiNNer-redux introuvable : {REDUX_PATH}", flush=True)
+        print(tr(
+            f"[ERREUR] Dossier traiNNer-redux introuvable : {REDUX_PATH}",
+            f"[ERROR] traiNNer-redux folder not found: {REDUX_PATH}",
+        ), flush=True)
         sys.exit(1)
     if not REDUX_PYTHON.exists():
-        print(f"[ERREUR] Venv Python introuvable sous {REDUX_PATH}", flush=True)
+        print(tr(f"[ERREUR] Venv Python introuvable sous {REDUX_PATH}", f"[ERROR] Python venv not found under {REDUX_PATH}"), flush=True)
         sys.exit(1)
 
     # --no-amp : on utilise un sous-dossier séparé pour ne pas mélanger desktop/laptop
@@ -878,18 +910,24 @@ def main() -> None:
     state_path = out_dir / f"redux_feat{_suffix}_state.json"
 
     if args.no_amp:
-        print("[INFO] Mode --no-amp : use_amp=false, amp_bf16=false forcé sur tous les tests.",
+        print(tr(
+            "[INFO] Mode --no-amp : use_amp=false, amp_bf16=false forcé sur tous les tests.",
+            "[INFO] --no-amp: forcing use_amp=false and amp_bf16=false for all tests.",
+        ),
               flush=True)
 
     if args.reset and state_path.exists():
         state_path.unlink()
-        print("[RESET] État effacé.", flush=True)
+        print(tr("[RESET] État effacé.", "[RESET] State cleared."), flush=True)
 
     state: dict = {}
     if state_path.exists() and not args.reset:
         try:
             state = json.loads(state_path.read_text(encoding="utf-8"))
-            print(f"[RESUME] {len(state.get('completed', {}))} tests déjà complétés.", flush=True)
+            print(tr(
+                f"[RESUME] {len(state.get('completed', {}))} tests déjà complétés.",
+                f"[RESUME] {len(state.get('completed', {}))} tests already completed.",
+            ), flush=True)
         except Exception:
             state = {}
 
@@ -909,7 +947,7 @@ def main() -> None:
 
     coffre = Path(args.coffre_path) if args.coffre_path else None
     if coffre:
-        print(f"[INFO] Coffre: {coffre}", flush=True)
+        print(tr(f"[INFO] Coffre: {coffre}", f"[INFO] Vault: {coffre}"), flush=True)
 
     base_arch = args.base_arch
     base_cl   = args.base_channels_last.lower() not in ("false", "0", "no")
@@ -924,7 +962,10 @@ def main() -> None:
 
     n_done = len(state["completed"])
     total  = len(todo) + n_done
-    print(f"[INFO] {len(todo)} tests à faire, {n_done} déjà complétés.", flush=True)
+    print(tr(
+        f"[INFO] {len(todo)} tests à faire, {n_done} déjà complétés.",
+        f"[INFO] {len(todo)} tests to run, {n_done} already completed.",
+    ), flush=True)
 
     for i, cfg in enumerate(todo, start=1):
         name = cfg["name"]
@@ -973,7 +1014,7 @@ def main() -> None:
         js.write_text(json.dumps({"gpu": gpu, "timestamp": ts,
                                    "results": all_results}, indent=2,
                                   ensure_ascii=False), encoding="utf-8")
-        print(f"\n[RAPPORT] {rpt}", flush=True)
+        print(tr(f"\n[RAPPORT] {rpt}", f"\n[REPORT] {rpt}"), flush=True)
         print(txt, flush=True)
 
 
