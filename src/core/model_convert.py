@@ -44,34 +44,139 @@ def _parse_size(value):
     return (w, h) if w > 0 and h > 0 else None
 
 
-def _check_dynamic_onnx(onnx_path, prec, log):
-    """Run the "dynamic" ONNX at a size other than the 64x64 export dummy. If shapes
-    were baked in by the tracer, warn instead of silently shipping a file that only
-    works at 64x64. Best-effort: skipped when onnxruntime isn't importable."""
+def _translator(opts):
+    # The portable converter runs outside the Qt process.
+    return (lambda fr, en: en) if opts.get("lang") == "en" else (lambda fr, en: fr)
+
+
+def _export_size(model, scale, opts, default, log, *, unshuffle_mod=False, align=1, minimum=0, traced_factor=1):
+    """Return (width, height, fixed), whether requested or required by input packing."""
+    from math import lcm
+    from torch.nn import PixelUnshuffle
+
+    tr = _translator(opts)
+    factors = [m.downscale_factor for m in model.modules()
+               if isinstance(m, PixelUnshuffle)
+               or (type(m).__name__ == "PixelUnshuffle" and hasattr(m, "downscale_factor"))]
+    # A few architectures use functional pixel_unshuffle and store its factor or flag.
+    for name in ("unshuffle", "start_unshuffle", "shuffle_factor"):
+        factor = getattr(model, name, None)
+        if type(factor) is int and factor > 1:
+            factors.append(factor)
+    if getattr(model, "unshuffle", None) is True:  # DUAL Light
+        factors.append(2)
+    if scale < 3 and (unshuffle_mod or getattr(model, "unshuffle_mod", False) is True):
+        factors.append(4 // scale)
+    multiple = lcm(traced_factor, *factors)
+    size = _parse_size(opts.get("onnx_size"))
+    if size and any(d % multiple for d in size):
+        raise ValueError(tr(f"Les dimensions ONNX doivent être multiples de {multiple} pour le pixel-unshuffle.",
+                            f"ONNX dimensions must be multiples of {multiple} for pixel-unshuffle."))
+    fixed = bool(size or opts.get("static_shape") or multiple > 1)
+    if not fixed:
+        return default[0], default[1], False
+    if size is None:
+        # Keep the automatic tile small. Round up for the model's alignment, where known.
+        step = lcm(8, multiple, align or 1)
+        size = ((max(64, minimum) + step - 1) // step * step,) * 2
+    w, h = size
+    if multiple > 1:
+        log(tr(f"   Pixel-unshuffle détecté, export ONNX statique en {w}x{h}.",
+               f"   Pixel-unshuffle detected, exporting static ONNX at {w}x{h}."))
+    else:
+        log(tr(f"   Taille d'entrée ONNX fixe de {w}x{h}.", f"   Fixed ONNX input size of {w}x{h}."))
+    return w, h, True
+
+
+def _export_graph(model, inputs, path, precision, opts, **export_kwargs):
+    import torch
+    if precision != "fp16":
+        torch.onnx.export(model, inputs, path, **export_kwargs)
+        return
+
+    # Trace in FP32, then convert the graph, including when CUDA is unavailable.
+    from io import BytesIO
+    import onnx
+    from onnxruntime.transformers.float16 import convert_float_to_float16
+    from onnxruntime.transformers.onnx_model import OnnxModel
+
+    buf = BytesIO()
+    torch.onnx.export(model, inputs, buf, **export_kwargs)
+    graph = onnx.load_model_from_string(buf.getvalue())
+    graph = convert_float_to_float16(graph, keep_io_types=opts.get("keep_io_types", True))
+    # The converter appends Cast nodes; ONNX consumers require dependency order.
+    OnnxModel(graph).topological_sort()
+    onnx.checker.check_model(graph)
+    onnx.save(graph, path)
+
+
+def _check_fp16_output(output, log, tr):
+    import numpy as np
+    data = np.asarray(output, dtype=np.float32)
+    if not np.isfinite(data).all():
+        reason = tr("valeurs NaN ou infinies", "NaN or infinite values")
+    elif not np.any(data):
+        reason = tr("sortie entièrement nulle", "all-zero output")
+    else:
+        spatial = (-2, -1) if data.ndim >= 3 else None
+        if not np.all(np.ptp(data, axis=spatial) <= 1e-4):
+            return
+        reason = tr("sortie presque constante", "nearly constant output")
+    log(tr(f"   ⚠ Test FP16, {reason}. Certaines architectures débordent en FP16. "
+           "Utilisez FP32 ou BF16.",
+           f"   ⚠ FP16 test found {reason}. Some architectures overflow in FP16. "
+           "Use FP32 or BF16."))
+
+
+def _check_onnx(path, shapes, precision, opts, log, *, alternate=None):
+    """Check the saved graph with textured inputs, honoring its actual input names/dtypes."""
+    tr = _translator(opts)
+    fp16 = precision == "fp16"
+    if not fp16 and alternate is None:
+        return
     try:
         import numpy as np
         import onnxruntime as ort
-    except Exception:
-        return
-    try:
+        import torch
+
         so = ort.SessionOptions()
-        so.log_severity_level = 4  # the expected failure is reported below, not by ORT
-        sess = ort.InferenceSession(onnx_path, so, providers=["CPUExecutionProvider"])
-        x = np.random.rand(1, 3, 72, 96).astype(np.float16 if prec == "fp16" else np.float32)
-        ro = ort.RunOptions()
-        ro.log_severity_level = 4
-        sess.run(None, {"input": x}, ro)
-        log(tr(
-            "   ✓ ONNX dynamique vérifié (fonctionne à une autre taille que 64x64).",
-            "   ✓ Dynamic ONNX verified at a size other than 64x64.",
-        ))
-    except Exception:
-        log(tr(
-            "   ⚠ Cet ONNX ne fonctionne qu'en 64x64 : l'architecture (attention à fenêtres) "
-            "fige les formes au tracing. Ré-exportez avec une « taille fixe » égale à la "
-            "résolution d'entrée réelle (ex. 960x540).",
-            "   ⚠ This ONNX model only works at 64x64: windowed attention fixes the shapes during tracing. Export again with a fixed size matching the input resolution (e.g. 960x540).",
-        ))
+        so.log_severity_level = 4
+        so.intra_op_num_threads = 1
+        providers = ["CPUExecutionProvider"]
+        if fp16 and torch.cuda.is_available() and "CUDAExecutionProvider" in ort.get_available_providers():
+            providers.insert(0, "CUDAExecutionProvider")
+        sess = ort.InferenceSession(path, so, providers=providers)
+        rng = np.random.default_rng(0)
+
+        def run(sizes):
+            feeds = {}
+            for inp in sess.get_inputs():
+                shape = next(iter(sizes.values())) if len(sizes) == 1 else sizes[inp.name]
+                dtype = np.float16 if inp.type == "tensor(float16)" else np.float32
+                feeds[inp.name] = rng.random(shape, dtype=np.float32).astype(dtype, copy=False)
+            return sess.run(None, feeds)[0]
+
+        if alternate is None:
+            output = run(shapes)
+        else:
+            try:
+                output = run(alternate)
+                log(tr("   ✓ ONNX dynamique vérifié à une autre taille.",
+                       "   ✓ Dynamic ONNX verified at a different size."))
+            except Exception:
+                log(tr("   ⚠ L’ONNX dynamique refuse une autre taille. Ré-exportez à une taille fixe "
+                       "égale à la résolution d’entrée réelle.",
+                       "   ⚠ Dynamic ONNX rejected a different size. Re-export with a fixed size "
+                       "matching the actual input resolution."))
+                if not fp16:
+                    return
+                output = run(shapes)
+        if fp16:
+            _check_fp16_output(output, log, tr)
+    except Exception as e:
+        if fp16:
+            log(tr(f"   ⚠ Test d’inférence FP16 indisponible ({e}).",
+                   f"   ⚠ FP16 inference check unavailable ({e})."))
 
 
 def _cast_state(state, precision):
@@ -86,7 +191,7 @@ def _cast_state(state, precision):
 
 def _build_model(pth, state, opts, log):
     """Load a torch nn.Module for ONNX export. Tries spandrel (≈100 architectures);
-    falls back to the bundled custom GFISRv2 exporter. Returns (model, scale) or (None, 1)."""
+    falls back to the engine/custom loaders. Returns the model, scale and export hints."""
     import torch
     # 1) spandrel — broad architecture coverage (auto-detect from the checkpoint)
     try:
@@ -103,7 +208,8 @@ def _build_model(pth, state, opts, log):
         scale = int(getattr(desc, "scale", 1) or 1)
         arch_name = getattr(getattr(desc, "architecture", None), "name", "?")
         log(f"   arch (spandrel) : {arch_name}  scale={scale}x")
-        return model, scale
+        req = desc.size_requirements
+        return model, scale, {"align": req.multiple_of, "minimum": req.minimum}
     except Exception as e:
         log(tr(
             f"   spandrel n'a pas reconnu l'architecture ({type(e).__name__}) — essai des archs traiNNer récentes (HEART, NERVE, WireSR, FDAT-RD, MoTSR, WSR, DUAL)…",
@@ -116,8 +222,8 @@ def _build_model(pth, state, opts, log):
         from src.core import arch_infer
         arch = arch_infer.detect(state)
         if arch in arch_infer.SEQUENCE_ARCHS:
-            log(tr(f"   {arch} est un modèle vidéo — exporté par l'export séquence.", f"   {arch} is a video model — using sequence export."))
-            return None, 1
+            log(f"   {arch} est un modèle vidéo — exporté par l'export séquence.")
+            return None, 1, {}
         if arch:
             from src.core import engine_paths as _ep
             _tr = _ep.redux_path()
@@ -125,7 +231,8 @@ def _build_model(pth, state, opts, log):
                 _sys.path.insert(0, _tr)
             model, scale, kw = arch_infer.build(arch, state)
             log(f"   arch (traiNNer) : {arch.upper()}  scale={scale}x")
-            return model.eval(), scale
+            return model.eval(), scale, {"unshuffle_mod": kw.get("unshuffle_mod", False),
+                                         "align": getattr(model, "pad", 1) or 1}
     except Exception as e:
         log(tr(f"   HEART/NERVE : construction impossible ({e})", f"   HEART/NERVE: could not build the model ({e})"))
 
@@ -161,10 +268,10 @@ def _build_model(pth, state, opts, log):
         log(f"   arch (custom) : GFISRv2 dim={dim} n_blocks={nb} scale={sc}x upsampler={ups}")
         m = GFISRV2(dim=dim, n_blocks=nb, mid_dim=32, scale=sc, upsampler=ups)
         m.load_state_dict(state, strict=True); m.eval()
-        return m, sc
+        return m, sc, {}
     except Exception as e:
-        log(tr(f"   ❌ Construction du modèle impossible : {e}", f"   ❌ Could not build the model: {e}"))
-        return None, 1
+        log(f"   ❌ Construction du modèle impossible : {e}")
+        return None, 1, {}
 
 
 def _sequence_arch(state):
@@ -175,6 +282,39 @@ def _sequence_arch(state):
         return a if a in qu._SEQUENCE_ARCHS else None
     except Exception:
         return None
+
+
+def _check_fp16_weights(path, cast, opts, log):
+    """PTH and SafeTensors serialize the same tensors, so one forward checks both."""
+    import torch
+    tr = _translator(opts)
+    try:
+        arch = _sequence_arch(cast)
+        if arch:
+            from src.core import quick_upscale as qu
+            model, clip = qu._build_sequence_model(arch, cast, 0, log)
+            scale, hints = getattr(model, "upscale", 1), {"align": getattr(model, "align", 1)}
+        else:
+            model, scale, hints = _build_model(path, cast, opts, log)
+            clip = None
+        if model is None:
+            raise ValueError(tr("architecture non reconnue", "unknown architecture"))
+        device = "cuda" if torch.cuda.is_available() else "cpu"
+        model = model.eval().to(device=device, dtype=torch.float16)
+        # Apply the architecture's minimum/alignment even if no ONNX was requested.
+        w, h, _ = _export_size(model, scale, {"static_shape": True}, (64, 64), lambda _: None, **hints)
+        if clip and arch != "motsr":
+            model, channels = _ClipStack.make(model, clip), clip * 3
+        else:
+            channels = 3
+        gen = torch.Generator(device="cpu").manual_seed(0)
+        x = torch.rand((1, channels, h, w), generator=gen).to(device=device, dtype=torch.float16)
+        with torch.inference_mode():
+            output = model.image_only(x) if arch == "motsr" else model(x)
+        _check_fp16_output(output.float().cpu().numpy(), log, tr)
+    except Exception as e:
+        log(tr(f"   ⚠ Test d’inférence des poids FP16 indisponible ({e}).",
+               f"   ⚠ FP16 weights inference check unavailable ({e})."))
 
 
 class _ClipStack:
@@ -203,47 +343,25 @@ def _export_sequence_onnx(arch, state, base, out_dir, opts, precision, opset, lo
     frame of each scene) and `recurrent` (7 inputs: older_lr, older_hr, previous_lr,
     previous_hr, current_lr, next_lr, later_lr).
     Others: one graph, input (1, T*3, H, W) like the official bndl / VapourKit files."""
-    import sys as _sys
-    import numpy as np
     import torch
     from src.core import quick_upscale as qu
     model, clip = qu._build_sequence_model(arch, state, 0, log)
     model = model.eval()
     dev = "cuda" if torch.cuda.is_available() else "cpu"
-    prec = "fp32" if precision == "bf16" or (precision == "fp16" and dev == "cpu") else precision
+    prec = "fp32" if precision == "bf16" else precision
     if prec != precision:
-        log(tr(f"   ⚠ {precision.upper()} impossible ici — export en FP32.", f"   ⚠ {precision.upper()} unavailable here — exporting in FP32."))
-    model = model.to(dev)
-    if prec == "fp16":
-        model = model.half()
-    dt = torch.float16 if prec == "fp16" else torch.float32
-    fixed = _parse_size(opts.get("onnx_size"))
+        log(f"   ⚠ {precision.upper()} impossible ici — export en FP32.")
+    model = model.to(device=dev, dtype=torch.float32)
     # Not a multiple of 16 on purpose: traces the arch's own reflect-pad branch, so the
     # dynamic graph also accepts sizes that need padding.
-    w, h = fixed if fixed else (76, 68)
+    w, h, fixed = _export_size(model, getattr(model, "upscale", 1), opts, (76, 68), log,
+                               align=getattr(model, "align", 1))
     sfx = ("_fp16" if prec == "fp16" else "") + (f"_{w}x{h}" if fixed else "")
     dyn = not fixed
 
-    def _ort_check(path, feeds):
-        try:
-            import onnxruntime as ort
-            so = ort.SessionOptions(); so.log_severity_level = 4
-            s = ort.InferenceSession(path, so, providers=["CPUExecutionProvider"])
-            s.run(None, feeds)
-            log(tr("   ✓ ONNX vérifié avec onnxruntime à une autre taille.", "   ✓ ONNX verified with onnxruntime at another size."))
-        except ImportError:
-            pass
-        except Exception as e:
-            log(tr(
-                f"   ⚠ L'ONNX dynamique refuse une autre taille ({type(e).__name__}) — "
-                f"ré-exportez avec une « taille fixe » (ex. 960x540).",
-                f"   ⚠ Dynamic ONNX rejected another size ({type(e).__name__}) — export again with a fixed size (e.g. 960x540).",
-            ))
-
-    npdt = np.float16 if prec == "fp16" else np.float32
     with torch.no_grad():
         if arch == "motsr":
-            lr = torch.rand(1, 3, h, w, device=dev, dtype=dt)
+            lr = torch.rand(1, 3, h, w, device=dev)
             hr = model.image_only(lr)
 
             class Seed(torch.nn.Module):
@@ -263,43 +381,100 @@ def _export_sequence_onnx(arch, state, base, out_dir, opts, precision, opset, lo
             seed_p = os.path.join(out_dir, f"{base}{sfx}_seed.onnx")
             rec_p = os.path.join(out_dir, f"{base}{sfx}_recurrent.onnx")
             kw = dict(opset_version=max(opset, 17), dynamo=False)
-            torch.onnx.export(Seed(), lr, seed_p, input_names=["input"], output_names=["output"],
-                              dynamic_axes={"input": {2: "height", 3: "width"},
-                                            "output": {2: "out_height", 3: "out_width"}} if dyn else None, **kw)
+            _export_graph(Seed(), lr, seed_p, prec, opts, input_names=["input"], output_names=["output"],
+                          dynamic_axes={"input": {2: "height", 3: "width"},
+                                        "output": {2: "out_height", 3: "out_width"}} if dyn else None, **kw)
+            if prec == "fp16":
+                _check_onnx(seed_p, {"input": tuple(lr.shape)}, prec, opts, log)
             names = ["older_lr", "older_hr", "previous_lr", "previous_hr", "current_lr", "next_lr", "later_lr"]
             axes = {n: {2: "hr_height" if i in (1, 3) else "lr_height",
                         3: "hr_width" if i in (1, 3) else "lr_width"} for i, n in enumerate(names)}
             axes["output"] = {2: "out_height", 3: "out_width"}
-            torch.onnx.export(Recurrent(), (lr, hr, lr, hr, lr, lr, lr), rec_p, input_names=names,
-                              output_names=["output"], dynamic_axes=axes if dyn else None, **kw)
-            log(tr(
-                f"  ✅ {os.path.basename(seed_p)}  (1re frame de chaque scène)",
-                f"  ✅ {os.path.basename(seed_p)}  (first frame of each scene)",
-            ))
-            log(tr(
-                f"  ✅ {os.path.basename(rec_p)}  (7 entrées : older/previous LR+HR sortie, current, next, later)",
-                f"  ✅ {os.path.basename(rec_p)}  (7 inputs: older/previous LR+HR outputs, current, next, later)",
-            ))
-            if dyn:
-                l2 = np.random.rand(1, 3, 72, 96).astype(npdt)
-                h2 = np.random.rand(1, 3, 144, 192).astype(npdt)
-                _ort_check(rec_p, dict(zip(names, [l2, h2, l2, h2, l2, l2, l2])))
+            frames = (lr, hr, lr, hr, lr, lr, lr)
+            _export_graph(Recurrent(), frames, rec_p, prec, opts, input_names=names,
+                          output_names=["output"], dynamic_axes=axes if dyn else None, **kw)
+            log(f"  ✅ {os.path.basename(seed_p)}  (1re frame de chaque scène)")
+            log(f"  ✅ {os.path.basename(rec_p)}  (7 entrées : older/previous LR+HR sortie, current, next, later)")
+            shapes = {n: tuple(f.shape) for n, f in zip(names, frames)}
+            sy, sx = hr.shape[-2] // h, hr.shape[-1] // w
+            alternate = {n: (1, 3, 72 * sy, 96 * sx) if "_hr" in n else (1, 3, 72, 96)
+                         for n in names} if dyn else None
+            _check_onnx(rec_p, shapes, prec, opts, log, alternate=alternate)
             return True
         wrap = _ClipStack.make(model, clip)
-        dummy = torch.rand(1, clip * 3, h, w, device=dev, dtype=dt)
+        dummy = torch.rand(1, clip * 3, h, w, device=dev)
         p = os.path.join(out_dir, f"{base}_1x{clip * 3}x{'HxW_dyn' if dyn else f'{h}x{w}'}{sfx}.onnx")
-        torch.onnx.export(wrap, dummy, p, opset_version=opset, dynamo=False,
-                          input_names=["input"], output_names=["output"],
-                          dynamic_axes={"input": {2: "height", 3: "width"},
-                                        "output": {2: "out_height", 3: "out_width"}} if dyn else None)
-        log(tr(
-            f"  ✅ {os.path.basename(p)}  (entrée 1x{clip * 3}xHxW = {clip} frames empilées, "
-            f"sortie = frame centrale — format vs-mlrt / VapourKit)",
-            f"  ✅ {os.path.basename(p)}  (input 1x{clip * 3}xHxW = {clip} stacked frames, output = center frame — vs-mlrt / VapourKit format)",
-        ))
-        if dyn:
-            _ort_check(p, {"input": np.random.rand(1, clip * 3, 96, 128).astype(npdt)})
+        _export_graph(wrap, dummy, p, prec, opts, opset_version=opset, dynamo=False,
+                      input_names=["input"], output_names=["output"],
+                      dynamic_axes={"input": {2: "height", 3: "width"},
+                                    "output": {2: "out_height", 3: "out_width"}} if dyn else None)
+        log(f"  ✅ {os.path.basename(p)}  (entrée 1x{clip * 3}xHxW = {clip} frames empilées, "
+            f"sortie = frame centrale — format vs-mlrt / VapourKit)")
+        _check_onnx(p, {"input": tuple(dummy.shape)}, prec, opts, log,
+                    alternate={"input": (1, clip * 3, 96, 128)} if dyn else None)
     return True
+
+
+def _export_image_onnx(model, scale, hints, base, out_dir, opts, precision, opset, log):
+    import torch
+    from torch.overrides import TorchFunctionMode
+
+    tr = _translator(opts)
+    dev = "cuda" if torch.cuda.is_available() else "cpu"
+    model = model.to(device=dev, dtype=torch.float32)
+    if precision == "bf16":
+        log(tr("   ⚠ L’exporteur ONNX utilise FP32 pour ce choix BF16.",
+               "   ⚠ The ONNX exporter uses FP32 for this BF16 selection."))
+        precision = "fp32"
+    w, h, fixed = _export_size(model, scale, opts, (64, 64), log, **hints)
+    axes = {"input": {0: "b", 2: "h", 3: "w"}, "output": {0: "b", 2: "out_h", 3: "out_w"}}
+
+    class FunctionalUnshuffle(Exception):
+        pass
+
+    class DetectUnshuffle(TorchFunctionMode):
+        def __torch_function__(self, func, types, args=(), kwargs=None):
+            kwargs = kwargs or {}
+            if func is torch.pixel_unshuffle:
+                factor = args[1] if len(args) > 1 else kwargs["downscale_factor"]
+                if factor > 1 and (not fixed or w % factor or h % factor):
+                    raise FunctionalUnshuffle(factor)
+            return func(*args, **kwargs)
+
+    def export(fixed_shape):
+        suffix = "_fp16" if precision == "fp16" else ""
+        if fixed_shape:
+            suffix += f"_{w}x{h}"
+        path = os.path.join(out_dir, f"{base}{suffix}.onnx")
+        # no_grad: autograd retained ~25 GB at 960x540 on FDAT, vs ~3 GB without it.
+        with torch.no_grad():
+            dummy = torch.randn(1, 3, h, w, device=dev)
+            _export_graph(model, dummy, path, precision, opts, opset_version=opset, dynamo=False,
+                          input_names=["input"], output_names=["output"], dynamic_axes=None if fixed_shape else axes)
+        return path
+
+    try:
+        if _parse_size(opts.get("onnx_size")):
+            path = export(fixed)
+        else:
+            # Some PyTorch versions can export the functional op dynamically.
+            # Detect it before ONNX serialization so we still default to static H/W.
+            with DetectUnshuffle():
+                path = export(fixed)
+    except FunctionalUnshuffle as e:
+        w, h, fixed = _export_size(model, scale, opts, (64, 64), log, traced_factor=int(e.args[0]), **hints)
+        path = export(fixed)
+    except torch.onnx.errors.SymbolicValueError as e:
+        if fixed or "pixel_unshuffle" not in str(e):
+            raise
+        # A functional pixel_unshuffle may leave no module or factor on the model.
+        log(tr(f"   Pixel-unshuffle détecté au traçage, export ONNX statique en {w}x{h}.",
+               f"   Pixel-unshuffle detected during tracing, exporting static ONNX at {w}x{h}."))
+        fixed = True
+        path = export(fixed)
+    log(f"  ✅ {os.path.basename(path)}")
+    _check_onnx(path, {"input": (1, 3, h, w)}, precision, opts, log,
+                alternate={"input": (1, 3, 72, 96)} if not fixed else None)
 
 
 def convert(pth: str, out_dir: str, opts: dict, log=None) -> bool:
@@ -310,7 +485,7 @@ def convert(pth: str, out_dir: str, opts: dict, log=None) -> bool:
         pth/onnx/safetensors/ncnn/trt selected, nothing else → FP32
         + fp16 → that format in FP16   ·   + bf16 → that format in BF16
     opts keys (bool): pth, onnx, safetensors, ncnn, trt, fp16, bf16, tf32
-    opts: opset (int), arch (str), scale (str)
+    opts: opset (int), onnx_size (WxH), static_shape (bool), keep_io_types (bool), lang (str)
     """
     def _log(m):
         if log:
@@ -320,11 +495,9 @@ def convert(pth: str, out_dir: str, opts: dict, log=None) -> bool:
         _log(tr("❌ Modèle source introuvable.", "❌ Source model not found."))
         return False
     if str(opts.get("onnx_size") or "").strip() and not _parse_size(opts.get("onnx_size")):
-        _log(tr(
-            f"❌ Taille fixe ONNX invalide : « {opts.get('onnx_size')} » (attendu : 960x540, ou vide "
-            "pour une taille dynamique).",
-            f"❌ Invalid fixed ONNX size: “{opts.get('onnx_size')}” (expected 960x540, or leave blank for a dynamic size).",
-        ))
+        raw = opts['onnx_size']
+        _log(_translator(opts)(f"❌ Taille ONNX « {raw} » invalide. Saisissez par exemple 960x544.",
+                              f"❌ Invalid ONNX size “{raw}”. Enter a size such as 960x544."))
         return False
     os.makedirs(out_dir, exist_ok=True)
 
@@ -370,6 +543,7 @@ def convert(pth: str, out_dir: str, opts: dict, log=None) -> bool:
     ok = True
     cast = _cast_state(state, precision)
     _src = os.path.normcase(os.path.abspath(pth))
+    weights_path = None
 
     def _dest(name):
         """Output path; never the source file itself (same folder + same format + FP32
@@ -386,6 +560,7 @@ def convert(pth: str, out_dir: str, opts: dict, log=None) -> bool:
         try:
             _p = _dest(f"{base}{psfx}.pth")
             torch.save(cast, _p)
+            weights_path = _p
             _log(f"  ✅ {os.path.basename(_p)}")
         except Exception as e:
             ok = False; _log(f"  ❌ {e}")
@@ -399,9 +574,13 @@ def convert(pth: str, out_dir: str, opts: dict, log=None) -> bool:
             safe = {k: v.contiguous().clone() for k, v in cast.items()}
             _p = _dest(f"{base}{psfx}.safetensors")
             save_file(safe, _p)
+            weights_path = _p
             _log(f"  ✅ {os.path.basename(_p)}")
         except Exception as e:
             ok = False; _log(f"  ❌ {e}")
+
+    if precision == "fp16" and weights_path:
+        _check_fp16_weights(weights_path, cast, opts, _log)
 
     # ── graph formats (ONNX → NCNN/TRT) ──
     if any(f in reals for f in ("onnx", "ncnn", "trt")):
@@ -412,54 +591,12 @@ def convert(pth: str, out_dir: str, opts: dict, log=None) -> bool:
             if seq:
                 _log(tr(f"   arch vidéo : {seq}", f"   Video architecture: {seq}"))
                 ok = _export_sequence_onnx(seq, state, base, out_dir, opts, precision, opset, _log) and ok
-                model = None
             else:
-                model, _scale = _build_model(pth, state, opts, _log)
-            if seq:
-                pass
-            elif model is None:
-                ok = False
-            else:
-                use_cuda = torch.cuda.is_available()
-                dev = "cuda" if use_cuda else "cpu"
-                model = model.to(dev)
-                # ONNX precision: fp16 supported; bf16 isn't well supported by ONNX → fp32.
-                onnx_prec = precision
-                if precision == "bf16":
-                    _log(tr("   ⚠ ONNX ne supporte pas BF16 — export en FP32.", "   ⚠ ONNX does not support BF16 — exporting in FP32."))
-                    onnx_prec = "fp32"
-                if onnx_prec == "fp16" and not use_cuda:
-                    _log(tr("   ⚠ FP16 ONNX nécessite CUDA — export en FP32 (CPU).", "   ⚠ ONNX FP16 requires CUDA — exporting in FP32 (CPU)."))
-                    onnx_prec = "fp32"
-                if onnx_prec == "fp16":
-                    model = model.half()
-                # Fixed size ("960x540"): static graph at exactly that resolution. Needed
-                # for window-attention archs (FDAT, SRFormer, SwinIR, HAT…): the legacy
-                # tracer freezes their pad/reshape shapes at the dummy size, so a
-                # "dynamic" export only really works at 64x64.
-                fixed = _parse_size(opts.get("onnx_size"))
-                if fixed:
-                    w, h = fixed
-                    _log(tr(f"   Taille d'entrée fixe : {w}x{h} (graphe statique)", f"   Fixed input size: {w}x{h} (static graph)"))
+                model, scale, hints = _build_model(pth, state, opts, _log)
+                if model is None:
+                    ok = False
                 else:
-                    w, h = 64, 64
-                dummy = torch.randn(1, 3, h, w, device=dev)
-                if onnx_prec == "fp16":
-                    dummy = dummy.half()
-                suffix = ("_fp16" if onnx_prec == "fp16" else "") + (f"_{w}x{h}" if fixed else "")
-                onnx_path = os.path.join(out_dir, f"{base}{suffix}.onnx")
-                export_kwargs = dict(opset_version=opset, dynamo=False,
-                                     input_names=["input"], output_names=["output"])
-                if not fixed:
-                    export_kwargs["dynamic_axes"] = {"input": {0: "b", 2: "h", 3: "w"},
-                                                     "output": {0: "b", 2: "h", 3: "w"}}
-                # no_grad: tracing with autograd on keeps every activation alive —
-                # FDAT at 960x540 asked for 25 GB of VRAM without it, ~3 GB with it.
-                with torch.no_grad():
-                    torch.onnx.export(model, dummy, onnx_path, **export_kwargs)
-                _log(f"  ✅ {os.path.basename(onnx_path)}")
-                if not fixed:
-                    _check_dynamic_onnx(onnx_path, onnx_prec, _log)
+                    _export_image_onnx(model, scale, hints, base, out_dir, opts, precision, opset, _log)
         except Exception as e:
             ok = False
             import traceback

@@ -1020,6 +1020,7 @@ def _onnx_upscale(
     out_format: str = "PNG",
     bit_depth: int = 8,
     quality: int = 95,
+    ort_options: Optional[dict] = None,
 ) -> "Tuple[bool, str]":
     """
     Run super-resolution inference via ONNX Runtime.
@@ -1032,7 +1033,9 @@ def _onnx_upscale(
             progress_callback(v)
 
     try:
-        import onnxruntime as ort
+        from src.core.ort_session import OrtImageSession, is_onnx_available
+        if not is_onnx_available():
+            raise ImportError("onnxruntime")
     except ImportError:
         return False, (
             tr(
@@ -1049,22 +1052,13 @@ def _onnx_upscale(
     log(tr("ONNX: chargement du modele...", "ONNX: loading model..."))
     _prog(0.08)
 
-    providers = []
     try:
-        import torch
-        if torch.cuda.is_available():
-            providers.append("CUDAExecutionProvider")
-    except ImportError:
-        pass
-    providers.append("CPUExecutionProvider")
-
-    try:
-        sess = ort.InferenceSession(model_path, providers=providers)
+        sess = OrtImageSession(model_path, ort_options, log)
     except Exception as e:
         return False, tr(f"Impossible de charger le modele ONNX : {e}", f"Could not load the ONNX model: {e}")
 
-    active = sess.get_providers()
-    log(tr(f"ONNX: providers actifs = {active}", f"ONNX: active providers = {active}"))
+    active = sess.session.get_providers()
+    log(f"ONNX: providers actifs = {active}")
     _prog(0.25)
 
     # Load image
@@ -1076,14 +1070,8 @@ def _onnx_upscale(
     log(tr(f"ONNX: inference {img.width}x{img.height}...", f"ONNX: inference {img.width}x{img.height}..."))
     _prog(0.50)
 
-    inp_name = sess.get_inputs()[0].name
-    # Cast input to dtype expected by the model (float32 or float16)
-    _inp_type = sess.get_inputs()[0].type  # e.g. 'tensor(float)' or 'tensor(float16)'
-    if "float16" in _inp_type:
-        img_t = img_t.astype(np.float16)
-    # else keep float32 (default)
     try:
-        out_np = sess.run(None, {inp_name: img_t})[0]  # [1, 3, H*s, W*s]
+        out_np = sess.run(img_t)  # [1, 3, H*s, W*s]
     except Exception as e:
         err = str(e)
         if "newbyteorder" in err:
@@ -1113,10 +1101,11 @@ def _onnx_upscale(
 
 
 def _onnx_subprocess_infer(model_path, input_path, output_path, log, progress_callback,
-                           stop_event=None, out_format="PNG", bit_depth=8, quality=95):
+                           stop_event=None, out_format="PNG", bit_depth=8, quality=95,
+                           ort_options=None):
     """Run ONNX inference in an engine venv (onnxruntime not bundled in frozen exe)."""
     import subprocess
-    venv_py = next((p for p in [_TRAINNER_VENV_PY, _NEOSR_VENV_PY] if os.path.exists(p)), None)
+    venv_py = next((p for p in (_TRAINNER_VENV_PY, _NEOSR_VENV_PY) if p and os.path.isfile(p)), None)
     if not venv_py:
         return False, tr("Aucun venv moteur trouvé pour l'inférence ONNX.", "No engine venv found for ONNX inference.")
     if not os.path.isfile(_ONNX_RUNNER):
@@ -1125,7 +1114,7 @@ def _onnx_subprocess_infer(model_path, input_path, output_path, log, progress_ca
                      (tr("[ONNX] Providers", "[ONNX] Active providers"), 0.25),
                      ("[ONNX] Inference", 0.55), (tr("[ONNX] Sauvegarde", "[ONNX] Saving"), 0.92)]
     cmd = [venv_py, _ONNX_RUNNER, model_path, input_path, output_path,
-           str(out_format), str(bit_depth), str(quality)]
+           str(out_format), str(bit_depth), str(quality), json.dumps(ort_options or {})]
     try:
         proc = subprocess.Popen(
             cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
@@ -1754,7 +1743,7 @@ class PersistentBatchSession:
 
     def __init__(self, venv_py: str, model_path: str,
                  tile_size: int = 256, tile_pad: int = 32, use_amp: bool = False,
-                 log: Optional[Callable] = None, scale_hint: int = 0):
+                 log: Optional[Callable] = None, scale_hint: int = 0, ort_options: Optional[dict] = None):
         self._venv_py    = venv_py
         self._model_path = model_path
         self._tile_size  = tile_size
@@ -1762,6 +1751,8 @@ class PersistentBatchSession:
         self._use_amp    = use_amp
         self._log        = log or (lambda m: None)
         self._scale_hint = scale_hint  # user-selected scale (0=auto)
+        self._onnx = model_path.lower().endswith(".onnx")
+        self._ort_options = ort_options or {}
         self._proc       = None
         self.arch: str   = "unknown"
         self.scale: int  = 2
@@ -1785,21 +1776,22 @@ class PersistentBatchSession:
                 f"[PersistentBatch] Python venv not found: {self._venv_py}",
             ))
             return False
-        if not os.path.isfile(_PERSISTENT_WORKER):
-            self._log(tr(
-                f"[PersistentBatch] Worker introuvable : {_PERSISTENT_WORKER}",
-                f"[PersistentBatch] Worker not found: {_PERSISTENT_WORKER}",
-            ))
+        worker = _ONNX_RUNNER if self._onnx else _PERSISTENT_WORKER
+        if not os.path.isfile(worker):
+            self._log(f"[PersistentBatch] Worker introuvable : {worker}")
             return False
 
         _env = os.environ.copy()
         _env["PYTHONIOENCODING"] = "utf-8"
         _env["PYTHONUTF8"] = "1"
 
-        engine_dir = os.path.dirname(os.path.dirname(os.path.dirname(self._venv_py)))
+        engine_dir = None if self._onnx else os.path.dirname(os.path.dirname(os.path.dirname(self._venv_py)))
+        args = [self._venv_py, worker]
+        if self._onnx:
+            args.append("--persistent")
         try:
             self._proc = _sp.Popen(
-                [self._venv_py, _PERSISTENT_WORKER],
+                args,
                 stdin=_sp.PIPE, stdout=_sp.PIPE, stderr=_sp.PIPE,
                 text=True, encoding="utf-8", errors="replace",
                 env=_env, cwd=engine_dir,
@@ -1821,6 +1813,7 @@ class PersistentBatchSession:
                 "tile_pad":  self._tile_pad,
                 "use_amp":   self._use_amp,
                 "scale_hint": self._scale_hint,  # user-selected scale (0=auto)
+                "ort_options": self._ort_options,
             })
         except Exception as e:
             _last = [l for l in getattr(self, "_err_tail", []) if l.strip()][-1:]
@@ -1835,10 +1828,10 @@ class PersistentBatchSession:
             self.arch  = resp.get("arch",  "unknown")
             self.scale = resp.get("scale", 2)
             self._ready = True
-            self._log(tr(
-                f"[PersistentBatch] Prêt — arch={self.arch} scale={self.scale}×",
-                f"[PersistentBatch] Ready — arch={self.arch} scale={self.scale}×",
-            ))
+            if self._onnx:
+                self._log(resp.get("note", "[ONNX] Session initialisée"))
+            else:
+                self._log(f"[PersistentBatch] Prêt — arch={self.arch} scale={self.scale}×")
             return True
         else:
             self._log(tr(
@@ -1982,11 +1975,18 @@ class _NeoSRSessionAdapter:
 
 def make_persistent_session(model_path: str, tile_size: int = 256, tile_pad: int = 32,
                             use_amp: bool = False, log: Optional[Callable] = None,
-                            scale_hint: int = 0):
+                            scale_hint: int = 0, ort_options: Optional[dict] = None):
     """Persistent session for the Quick Upscale tab: the NeoSR worker for NeoSR-only
     archs, the traiNNer worker otherwise. Before, the tab always opened the traiNNer
     worker, so ESC / GRFormer / CATANet… failed to start and ran one subprocess per
     image. Returns an unstarted session, or None when no engine venv is installed."""
+    if model_path.lower().endswith(".onnx"):
+        py = next((p for p in (_TRAINNER_VENV_PY, _NEOSR_VENV_PY) if p and os.path.isfile(p)), None)
+        if py is None and not getattr(sys, "frozen", False):
+            from src.core.ort_session import is_onnx_available
+            if is_onnx_available():
+                py = sys.executable
+        return PersistentBatchSession(py, model_path, log=log, ort_options=ort_options) if py else None
     if _persistent_route(model_path) == "neosr" and os.path.isfile(_NEOSR_VENV_PY):
         return _NeoSRSessionAdapter(PersistentNeoSRSession(
             venv_py=_NEOSR_VENV_PY, model_path=model_path, tile_size=tile_size,
@@ -2420,6 +2420,7 @@ def upscale_image(
     color_fix_planes: Optional[list] = None,
     color_fix_device: str = "auto",
     color_fix_ref: str = "",
+    ort_options: Optional[dict] = None,
 ) -> Tuple[bool, str]:
     """
     Upscale a single image using a trained SR model.
@@ -2486,9 +2487,11 @@ def upscale_image(
             ensure_custom_archs(log)
             return _onnx_subprocess_infer(model_path, input_path, output_path, log,
                                           progress_callback, stop_event=stop_event,
-                                          out_format=out_format, bit_depth=bit_depth, quality=quality)
+                                          out_format=out_format, bit_depth=bit_depth, quality=quality,
+                                          ort_options=ort_options)
         return _onnx_upscale(model_path, input_path, output_path, log, progress_callback,
-                             out_format=out_format, bit_depth=bit_depth, quality=quality)
+                             out_format=out_format, bit_depth=bit_depth, quality=quality,
+                             ort_options=ort_options)
 
     # Lazy torch retry — module-level TORCH_AVAILABLE may be False in PyInstaller portable
     # if quick_upscale is imported before PyInstaller finishes bootstrapping torch in thread.
