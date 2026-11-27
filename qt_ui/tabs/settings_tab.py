@@ -833,6 +833,8 @@ class SettingsTab(QWidget):
         self.upd_freq.setEnabled(self.upd_on.isChecked())
         uh.addWidget(self.upd_freq)
         upd_now = QPushButton(tr("Vérifier maintenant", "Check now"))
+        upd_now.setStyleSheet("padding:2px 10px;")
+        upd_now.setFixedHeight(self.upd_freq.sizeHint().height())  # same height as the combo
         upd_now.clicked.connect(self._check_app_update_now)
         uh.addWidget(upd_now)
         uh.addStretch(1); v.addWidget(ub)
@@ -1155,9 +1157,10 @@ class SettingsTab(QWidget):
                 lg.setAlignment(Qt.AlignCenter); lg.setStyleSheet("background:transparent;"); v.addWidget(lg)
         title = QLabel("Universal SR Studio"); title.setAlignment(Qt.AlignCenter)
         title.setStyleSheet("color:#3498db; font-size:24px; font-weight:800; background:transparent;"); v.addWidget(title)
+        from src.core.app_version import APP_VERSION
         ver = QLabel(tr(
-            "v2.6.0 — Suite d’entraînement pour la super-résolution",
-            "v2.6.0 — Super-Resolution Training Suite",
+            f"v{APP_VERSION} — Suite d’entraînement pour la super-résolution",
+            f"v{APP_VERSION} — Super-Resolution Training Suite",
         )); ver.setAlignment(Qt.AlignCenter)
         ver.setStyleSheet("color:#888; background:transparent;"); v.addWidget(ver)
         sep = QFrame(); sep.setFixedHeight(2); sep.setStyleSheet("background:#3498db;"); v.addWidget(sep)
@@ -1182,8 +1185,10 @@ class SettingsTab(QWidget):
                 ("Grok 4.3", tr("xAI — Base du code, Contributions initiales", "xAI — Code base, initial contributions")),
                 ("Claude Opus 5.5", tr("Anthropic — Architecture, Code principal, Refactoring",
                                        "Anthropic — Architecture, Main code, Refactoring")),
-                ("GPT-6.1 Sol", tr("OpenAI — Audits de code, renfort sur les gros chantiers",
-                                   "OpenAI — Code audits, extra hands on big work"))]:
+                ("GPT-6.2 Sol", tr("OpenAI (Codex) — Portages d'archis, outils, audits de code",
+                                   "OpenAI (Codex) — Arch ports, tools, code audits")),
+                ("Gemini 4 Hydrogen", tr("Google (Antigravity) — Outil descale, revues de code, i18n",
+                                         "Google (Antigravity) — Descale tool, code reviews, i18n"))]:
             r = QHBoxLayout()
             a = QLabel(who); a.setFixedWidth(150); a.setStyleSheet("color:#fff; font-weight:700; background:transparent;")
             r.addWidget(a)
@@ -1223,8 +1228,9 @@ class SettingsTab(QWidget):
             "#e67e22", 200)
         tv.addWidget(self._sec(tr("— IA ayant participé à ce projet —", "— AI that contributed to this project —")))
         self._thanks_rows(tv, [
-            ("Claude Opus 5.5  (Anthropic)", "", tr("Code principal, refactoring, intégration", "Main code, refactoring, integration")),
-            ("GPT-6.1 Sol  (OpenAI)", "", tr("Audits de code, renfort sur les gros chantiers", "Code audits, extra hands on big work")),
+            ("Claude Opus 5.5  (Anthropic)", "", tr("Code principal, refactoring, intégration, orchestration des agents", "Main code, refactoring, integration, agent orchestration")),
+            ("GPT-6.2 / 6.1 Sol  (OpenAI)", "", tr("Codex — portages d'archis, outils, audits, renfort sur les gros chantiers", "Codex — arch ports, tools, audits, extra hands on big work")),
+            ("Gemini 4 Hydrogen  (Google)", "", tr("Antigravity — outil descale, revues de code, i18n", "Antigravity — descale tool, code reviews, i18n")),
             ("Gemini 3.1 Pro  (Google)", "", tr("Base du code, architecture initiale", "Code base, initial architecture")),
             ("Grok  (xAI)", "", tr("Contributions initiales", "Initial contributions"))],
             "#9b59b6", 220)
