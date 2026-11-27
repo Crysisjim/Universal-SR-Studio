@@ -14,6 +14,7 @@ import traceback
 from typing import Optional, Tuple, Callable
 
 from src.core.translations import script_tr as tr
+from src.core import arch_infer
 
 try:
     import torch
@@ -283,6 +284,8 @@ def detect_arch_from_state(state_dict: dict) -> Optional[str]:
     matching compact's 'body.0.weight' as a substring).
     All other signatures (prefix/module-name patterns) use substring match.
     """
+    if all(key in state_dict for key in arch_infer.UCAN_SIGNATURE):
+        return arch_infer.detect(state_dict)
     keys     = set(state_dict.keys())
     keys_str = " ".join(keys)
     for arch, signatures in ARCH_SIGNATURES.items():
@@ -1940,7 +1943,7 @@ def _persistent_route(model_path: str) -> str:
     # + the archs rebuilt by arch_infer (HEART/NERVE/WireSR/FDAT-RD/DAT-iLN/WSR/DUAL),
     # which also run in the traiNNer subprocess
     if arch in _TRAINNER_SUBPROCESS_ARCHS | {"heart", "nerve", "pulse", "wiresr", "fdat_rd", "dat_iln",
-                                              "wsr", "dual", "spanf3"}:
+                                              "wsr", "dual", "spanf3", "ucan", "ucan_l"}:
         return "trainner"
     return ""
 
@@ -2672,7 +2675,7 @@ def upscale_image(
             # HEART / NERVE (traiNNer-redux master) : construits par arch_infer.py dans
             # le runner traiNNer — même chemin qu'en mode portable, une seule implémentation.
             if detected_arch in ("heart", "nerve", "pulse", "wiresr", "fdat_rd", "dat_iln", "wsr", "dual",
-                                 "spanf3"):
+                                 "spanf3", "ucan", "ucan_l"):
                 log(tr(
                     f"{detected_arch.upper()} détecté → subprocess traiNNer (arch_infer)...",
                     f"{detected_arch.upper()} detected → traiNNer subprocess (arch_infer)...",

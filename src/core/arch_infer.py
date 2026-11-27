@@ -27,7 +27,13 @@ else:
 #: Archs that take a single image. MoTSR is a video model (5 frames + recurrence) and
 #: only runs through Quick Upscale's sequence pipeline.
 IMAGE_ARCHS = {"heart", "nerve", "pulse", "wiresr", "fdat_rd", "dat_iln", "scunet_aaf6aa", "wsr",
-               "dual", "spanf3"}
+               "dual", "spanf3", "ucan", "ucan_l"}
+
+UCAN_SIGNATURE = (
+    "rg_1.residual_group.attn1.relative_position_bias_table.weight",
+    "rg_1.residual_group.blocks.0.l_attn.pos_emb.sin_coef",
+    "rg_2.residual_group.blocks.0.l_attn.lepe.weight",
+)
 
 
 #: Video archs built here for Quick Upscale's sequence pipeline.
@@ -80,6 +86,10 @@ def detect(state_dict) -> str | None:
             and all(k in ("stem.weight", "head.0.weight", "head.0.bias")
                     or re.fullmatch(r"body\.\d+\.conv[12]\.weight", k) for k in keys)):
         return "pulse"
+    if all(key in state_dict for key in UCAN_SIGNATURE):
+        # The preset's extra hybrid blocks have the same layout as the first four.
+        return ("ucan_l" if "rg_1.residual_group.blocks.5.scale1" in state_dict
+                else "ucan")
     # DAT-iLN (traiNNer-redux): DAT with a LayerNorm before the residual groups.
     if ("before_RG.norm.weight" in state_dict and "conv_first.weight" in state_dict
             and any(k.startswith("layers.0.blocks.0.attn.attns.") for k in keys)):
@@ -153,6 +163,45 @@ def pulse_kwargs(sd) -> dict:
     out_ch = in_ch
     scale = int(round(math.sqrt(int(sd["head.0.weight"].shape[0]) / out_ch)))
     return {"scale": scale, "in_ch": in_ch, "out_ch": out_ch, "dim": dim, "n_blocks": n_blocks}
+
+
+def ucan_kwargs(sd) -> dict:
+    """Rebuild the UCAN geometry from tensor shapes and the shared block layout."""
+    embed_dim, in_chans = map(int, sd["conv_first.weight"].shape[:2])
+    group = "rg_1.residual_group."
+    first_block = group + "blocks.0."
+    window_rows, heads = sd[first_block + "win_mhsa.relative_position_bias_table.weight"].shape
+    hidden = int(sd[group + "sgfn1.fc1.weight"].shape[0])
+    ratio = hidden / embed_dim
+    if int(embed_dim * ratio) < hidden:
+        ratio = math.nextafter(ratio, math.inf)
+
+    if "conv_before_upsample.0.weight" in sd:
+        upsampler = "pixelshuffle"
+        head_convs = [v.shape for k, v in sd.items() if re.fullmatch(r"upsample\.\d+\.weight", k)]
+        scale = math.prod(math.isqrt(out_ch // in_ch) for out_ch, in_ch, *_ in head_convs)
+    elif "upsample.0.weight" in sd:
+        upsampler = "pixelshuffledirect"
+        scale = math.isqrt(sd["upsample.0.weight"].shape[0] // in_chans)
+    else:
+        upsampler, scale = None, 1
+
+    return {
+        "scale": scale,
+        "in_chans": in_chans,
+        "embed_dim": embed_dim,
+        "window_size": (math.isqrt(window_rows) + 1) // 2,
+        "mhsa_num_heads": heads,
+        "dfl_num_heads": sd[first_block + "l_attn.pos_emb.sin_coef"].shape[0],
+        "depth": sum(k.startswith(group + "blocks.") and k.endswith(".scale1") for k in sd),
+        "conv_depth": sum(k.startswith(group + "block_merge.") and k.endswith(".weight") for k in sd),
+        "mlp_ratio": ratio,
+        "patch_norm": "patch_embed.norm.weight" in sd,
+        "resi_connection": "1conv" if "conv_after_body.weight" in sd else "3conv",
+        "upsampler": upsampler,
+        "group_ids": tuple(sorted(int(k.split(".")[0][3:]) for k in sd
+                                  if re.fullmatch(r"rg_\d+\.esa\.conv1\.weight", k))),
+    }
 
 
 def motsr_kwargs(sd) -> dict:
@@ -444,6 +493,7 @@ def shapes_from_file(path: str) -> dict:
 
 
 _KWARGS = {"heart": "heart_kwargs", "nerve": "nerve_kwargs", "pulse": "pulse_kwargs",
+           "ucan": "ucan_kwargs", "ucan_l": "ucan_kwargs",
            "motsr": "motsr_kwargs",
            "wiresr": "wiresr_kwargs", "tfdat": "tfdat_kwargs", "tfdatv2": "tfdatv2_kwargs",
            "fdat_rd": "fdat_rd_kwargs", "scunet_aaf6aa": "scunet_aaf6aa_kwargs",
@@ -466,6 +516,8 @@ def describe(path: str):
         return arch, nerve_kwargs(sd)
     if arch == "pulse":
         return arch, pulse_kwargs(sd)
+    if arch in ("ucan", "ucan_l"):
+        return arch, ucan_kwargs(sd)
     if arch == "motsr":
         return arch, motsr_kwargs(sd)
     if arch == "wiresr":
@@ -563,7 +615,19 @@ def build(arch: str, state_dict):
                       n_blocks=kw["n_blocks"], upscale=kw["scale"])
         model.load_state_dict(dict(state_dict), strict=True)
         return model, kw["scale"], kw
-    if arch == "nerve":
+    if arch in ("ucan", "ucan_l"):
+        from importlib import import_module
+
+        try:
+            ucan_arch = import_module("traiNNer.archs.ucan_arch")
+        except ModuleNotFoundError as exc:
+            # Converter can run before Quick Upscale or training has injected UCAN.
+            if exc.name != "traiNNer.archs.ucan_arch" or not __package__:
+                raise
+            from .custom_archs import ucan_arch
+        factory = getattr(ucan_arch, arch)
+        kw = ucan_kwargs(state_dict)
+    elif arch == "nerve":
         from traiNNer.archs.nerve_arch import nerve as factory
         kw = nerve_kwargs(state_dict)
     elif arch == "heart":
