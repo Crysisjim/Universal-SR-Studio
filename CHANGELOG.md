@@ -45,6 +45,7 @@ new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
 - **SPANV2** (`spanv2`, `spanv2_f48`): the NTIRE 2026 Efficient SR winner, a SPAN with a learned attention projection. Very small: it needs long training.
 - **DWMamba** (`dwmamba`): wavelet split, Mamba on the low frequencies, CNN on the high ones (NTIRE 2026). Uses the bundled Mamba kernel, GTX 10xx included; deterministic at inference.
 - **PULSE** (Phhofm).
+- **FDAT-RD3** (stinkybread, `fdat_rd3_small` / `medium` / `large`): the successor of FDAT-RD, built for TensorRT. Runs on GTX 10xx; the ONNX export uses the author's export preparation.
 - ParagonSR2 Ultimate no longer crashes at build time on GTX 10xx.
 
 ### 4. New tools
@@ -123,6 +124,7 @@ et export.
 - **SPANV2** (`spanv2`, `spanv2_f48`) : le vainqueur du NTIRE 2026 Efficient SR, un SPAN à projection d'attention apprise. Très petit : il demande un long entraînement.
 - **DWMamba** (`dwmamba`) : séparation en ondelettes, Mamba sur les basses fréquences, CNN sur les hautes (NTIRE 2026). Utilise le kernel Mamba embarqué, GTX 10xx comprises ; déterministe à l'inférence.
 - **PULSE** (Phhofm).
+- **FDAT-RD3** (stinkybread, `fdat_rd3_small` / `medium` / `large`) : le successeur de FDAT-RD, pensé pour TensorRT. Tourne sur GTX 10xx ; l'export ONNX utilise la préparation d'export de l'auteur.
 - ParagonSR2 Ultimate ne plante plus à la construction sur GTX 10xx.
 
 ### 4. Nouveaux outils
