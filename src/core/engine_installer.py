@@ -172,7 +172,7 @@ def _ensure_python_dev_files(portable_py, venv_dir, bundled_dir):
 
         for source in (Path(bundled_dir) if bundled_dir else None, portable_dir):
             if source is not None and all((source / name).is_file() for name in required):
-                print(">> Fichiers de développement CPython depuis", source, flush=True)
+                print(tr(">> Fichiers de développement CPython depuis", ">> CPython development files from"), source, flush=True)
                 files = {path.relative_to(source): path.read_bytes()
                          for path in (source / "include").rglob("*") if path.is_file()}
                 files.update({name: (source / name).read_bytes() for name in required[1:]})
@@ -180,7 +180,7 @@ def _ensure_python_dev_files(portable_py, venv_dir, bundled_dir):
         else:
             for attempt in range(1, 4):
                 try:
-                    print(f">> Fichiers de développement CPython (NuGet {attempt}/3)...", flush=True)
+                    print(tr(f">> Fichiers de développement CPython (NuGet {attempt}/3)...", f">> CPython development files (NuGet {attempt}/3)..."), flush=True)
                     with urlopen(_PYTHON_DEV_URL, timeout=30, context=create_default_context()) as response:
                         archive = BytesIO(response.read())
                     with ZipFile(archive) as package:
@@ -208,12 +208,14 @@ def _ensure_python_dev_files(portable_py, venv_dir, bundled_dir):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(files[relative])
     except Exception as error:
-        print(f">> [WARN] Fichiers de développement CPython indisponibles : {error}. "
-              "La compilation des kernels Triton peut échouer.", flush=True)
+        print(tr(f">> [WARN] Fichiers de développement CPython indisponibles : {error}. "
+                 "La compilation des kernels Triton peut échouer.",
+                 f">> [WARN] CPython development files unavailable: {error}. "
+                 "Triton kernels may fail to compile."), flush=True)
 
 
 def _install_triton(python_exe, portable_py, venv_dir, bundled_dir):
-    print(">> Installation de Triton 3.8...", flush=True)
+    print(tr(">> Installation de Triton 3.8...", ">> Installing Triton 3.8..."), flush=True)
     if subprocess.call([python_exe, "-m", "pip", "install", _TRITON_SPEC]) != 0:
         return False
     _ensure_python_dev_files(portable_py, venv_dir, bundled_dir)
@@ -583,7 +585,7 @@ def _install_torch_cuda(reason=""):
 if _torch_is_ok():
     log("PyTorch " + _torch_ver() + tr(" CUDA déjà installé — téléchargement ignoré.", " CUDA already installed — skipping download."))
 else:
-    _install_torch_cuda("Install Torch EN PREMIER (evite le double download)...")
+    _install_torch_cuda(tr("Installation de PyTorch en premier (évite un double téléchargement)...", "Installing PyTorch first (avoids a double download)..."))
 
 log(tr("Installation des dépendances (PyTorch CUDA déjà présent)...", "Installing dependencies (PyTorch CUDA already installed)..."))
 # F25: every step's return code counts; a partial install no longer exits 0
