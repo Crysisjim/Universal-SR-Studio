@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QThread, Signal, Qt
 from PySide6.QtGui import QFont, QPixmap
 
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 
 _VIDEO_FILTER = ("Videos (*.mp4 *.mkv *.avi *.mov *.webm *.m4v *.ts *.wmv *.flv);;"
@@ -287,14 +288,18 @@ class FrameExtractorPage(QWidget):
         self.spin_quality.setVisible(is_jpg)
 
     def _pick_video(self):
-        p, _ = QFileDialog.getOpenFileName(self, tr("Choisir une vidéo", "Choose a video"), "", _VIDEO_FILTER)
+        start = dialog_paths.start_dir("video", self.edit_video.text(), self.settings)
+        p, _ = QFileDialog.getOpenFileName(self, tr("Choisir une vidéo", "Choose a video"), start, _VIDEO_FILTER)
         if p:
+            dialog_paths.remember("video", p, self.settings)
             self.edit_video.setText(p)
             self._probe()
 
     def _pick_out(self):
-        p = QFileDialog.getExistingDirectory(self, tr("Dossier de sortie", "Output folder"))
+        start = dialog_paths.start_dir("output", self.edit_out.text(), self.settings, source=self.edit_video.text())
+        p = QFileDialog.getExistingDirectory(self, tr("Dossier de sortie", "Output folder"), start)
         if p:
+            dialog_paths.remember("output", p, self.settings)
             self.edit_out.setText(p)
 
     def _probe(self):

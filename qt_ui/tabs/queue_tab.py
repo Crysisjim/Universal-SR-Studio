@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QFont, QTextCursor
 
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 from src.core.config_handler import read_config_document
 
@@ -79,15 +80,20 @@ class QueueTab(QWidget):
         return True
 
     def _add(self):
+        start = dialog_paths.start_dir("options", settings=self.settings)
         paths, _ = QFileDialog.getOpenFileNames(self, tr(
             "Configurations",
             "Configs",
-        ), "", tr("Config (*.yml *.yaml *.toml);;Tous (*.*)", "Config (*.yml *.yaml *.toml);;All (*.*)"))
+        ), start, tr("Config (*.yml *.yaml *.toml);;Tous (*.*)", "Config (*.yml *.yaml *.toml);;All (*.*)"))
+        if paths:
+            dialog_paths.remember("options", paths[0], self.settings)
         self.enqueue_configs(paths)
 
     def _add_folder(self):
-        folder = QFileDialog.getExistingDirectory(self, tr("Dossier de configs", "Configs folder"))
+        start = dialog_paths.start_dir("options", settings=self.settings)
+        folder = QFileDialog.getExistingDirectory(self, tr("Dossier de configs", "Configs folder"), start)
         if folder:
+            dialog_paths.remember("options", folder, self.settings)
             self.enqueue_configs(os.path.join(folder, f) for f in sorted(os.listdir(folder))
                                  if f.lower().endswith((".yml", ".yaml", ".toml")))
 

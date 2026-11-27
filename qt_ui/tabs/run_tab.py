@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import QProcess, Qt, QTimer, Signal
 from PySide6.QtGui import QTextCursor, QFont, QColor, QTextCharFormat, QTextBlockFormat
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 
 # ANSI SGR code → log color (matches the CTk tag palette so the log looks identical).
@@ -432,19 +433,15 @@ class RunTab(QWidget):
     # ── files / config ──────────────────────────────────────────────────────────
     def _browse(self, entry, key):
         if "config" in key:
-            flt = "Config (*.toml *.yml *.yaml);;Tous (*.*)"
+            kind, flt = "options", "Config (*.toml *.yml *.yaml);;Tous (*.*)"
         elif "python" in key:
-            flt = "Exe (*.exe);;Tous (*.*)"
+            kind, flt = "runtime", "Exe (*.exe);;Tous (*.*)"
         else:
-            flt = "Python (*.py);;Tous (*.*)"
-        start = ""
-        if "config" in key:
-            from src.core import engine_paths as _ep
-            cand = os.path.join(_ep.base_engine_path(), "Option Custom")
-            if os.path.isdir(cand):
-                start = cand
+            kind, flt = "engine", "Python (*.py);;Tous (*.*)"
+        start = dialog_paths.start_dir(kind, entry.text(), self.settings)
         p, _ = QFileDialog.getOpenFileName(self, tr("Fichier", "File"), start, flt)
         if p:
+            dialog_paths.remember(kind, p, self.settings)
             entry.setText(p); self.settings.set(key, p)
             if key == "config_path":
                 self._read_config(p)

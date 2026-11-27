@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QFont
 
+from qt_ui import dialog_paths
 from qt_ui.i18n import get_lang, tr
 
 
@@ -199,12 +200,15 @@ class ConverterPage(QWidget):
         return edit
 
     def _browse(self, edit, is_file):
+        kind = "model" if is_file else "model_out"
+        start = dialog_paths.start_dir(kind, edit.text(), self.settings)
         if is_file:
-            p, _ = QFileDialog.getOpenFileName(self, tr("Modèle", "Model"), "",
+            p, _ = QFileDialog.getOpenFileName(self, tr("Modèle", "Model"), start,
                                                tr("Modèles (*.pth *.safetensors *.pt);;Tous (*.*)", "Models (*.pth *.safetensors *.pt);;All (*.*)"))
         else:
-            p = QFileDialog.getExistingDirectory(self, tr("Dossier sortie", "Output folder"))
+            p = QFileDialog.getExistingDirectory(self, tr("Dossier sortie", "Output folder"), start)
         if p:
+            dialog_paths.remember(kind, p, self.settings)
             edit.setText(p)
 
     def _convert(self):

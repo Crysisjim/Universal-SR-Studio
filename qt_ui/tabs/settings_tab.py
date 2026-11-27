@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtGui import QColor, QFont, QTextCursor
 
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 from PySide6.QtCore import Qt, QProcess, QThread, Signal
 
@@ -978,7 +979,14 @@ class SettingsTab(QWidget):
         self.gal_dir = QLineEdit(self.settings.get("gallery_dir", "") or ""); r.addWidget(self.gal_dir, 1)
         gb = QPushButton("📂"); gb.setObjectName("ghost"); gb.setFixedWidth(40); gb.setStyleSheet(_EMOJI)
         gb.setFixedHeight(self.gal_dir.sizeHint().height())
-        gb.clicked.connect(lambda: self.gal_dir.setText(QFileDialog.getExistingDirectory(self, tr("Dossier images", "Images folder")) or self.gal_dir.text()))
+        def pick_gallery():
+            start = dialog_paths.start_dir("images", self.gal_dir.text(), self.settings)
+            folder = QFileDialog.getExistingDirectory(self, tr("Dossier images", "Images folder"), start)
+            if folder:
+                dialog_paths.remember("images", folder, self.settings)
+                self.gal_dir.setText(folder)
+
+        gb.clicked.connect(pick_gallery)
         r.addWidget(gb); av.addLayout(r)
         r2 = QHBoxLayout(); r2.addWidget(QLabel(tr("Port :", "Port:")))
         self.gal_port = QLineEdit(self.settings.get("gallery_port", "8765") or "8765"); self.gal_port.setFixedWidth(80)
@@ -1016,7 +1024,14 @@ class SettingsTab(QWidget):
         self.patch_engine = QLineEdit(self._engine_path("NeoSR")); er.addWidget(self.patch_engine, 1)
         eb = QPushButton("📂"); eb.setObjectName("ghost"); eb.setFixedWidth(40); eb.setStyleSheet(_EMOJI)
         eb.setFixedHeight(self.patch_engine.sizeHint().height())
-        eb.clicked.connect(lambda: self.patch_engine.setText(QFileDialog.getExistingDirectory(self, tr("Racine moteur", "Engine root")) or self.patch_engine.text()))
+        def pick_engine():
+            start = dialog_paths.start_dir("engine", self.patch_engine.text(), self.settings)
+            folder = QFileDialog.getExistingDirectory(self, tr("Racine moteur", "Engine root"), start)
+            if folder:
+                dialog_paths.remember("engine", folder, self.settings)
+                self.patch_engine.setText(folder)
+
+        eb.clicked.connect(pick_engine)
         er.addWidget(eb); bv.addLayout(er)
         sc = QHBoxLayout(); sc.addWidget(QLabel(tr("Raccourcis :", "Shortcuts:")))
         for nm in ("NeoSR", "TraiNNer-Redux"):
@@ -1264,6 +1279,8 @@ class SettingsTab(QWidget):
             return self.settings.get("python_path", "")
 
     def _pick_py(self):
-        path, _ = QFileDialog.getOpenFileName(self, "python.exe", "", tr("Python (python.exe);;Tous (*.*)", "Python (python.exe);;All (*.*)"))
+        start = dialog_paths.start_dir("runtime", self.py_edit.text(), self.settings)
+        path, _ = QFileDialog.getOpenFileName(self, "python.exe", start, tr("Python (python.exe);;Tous (*.*)", "Python (python.exe);;All (*.*)"))
         if path:
+            dialog_paths.remember("runtime", path, self.settings)
             self.py_edit.setText(path); self.settings.set("python_path", path)

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QFont
 
+from qt_ui import dialog_paths
 from qt_ui.i18n import tr
 from src.core.dataset_tools import DatasetTools, reject_pairs, restore_rejected_pairs, score_pairs
 
@@ -125,13 +126,17 @@ class CheckDatasetPage(QWidget):
         self.edit_lq.textChanged.connect(self._invalidate)
 
     def _pick(self):
-        p = QFileDialog.getExistingDirectory(self, tr("Dossier dataset", "Dataset folder"))
+        start = dialog_paths.start_dir("dataset", self.edit.text(), self.settings)
+        p = QFileDialog.getExistingDirectory(self, tr("Dossier dataset", "Dataset folder"), start)
         if p:
+            dialog_paths.remember("dataset", p, self.settings)
             self.edit.setText(p)
 
     def _pick_lq(self):
-        p = QFileDialog.getExistingDirectory(self, tr("Dossier LQ (optionnel)", "LQ folder (optional)"))
+        start = dialog_paths.start_dir("dataset", self.edit_lq.text(), self.settings)
+        p = QFileDialog.getExistingDirectory(self, tr("Dossier LQ (optionnel)", "LQ folder (optional)"), start)
         if p:
+            dialog_paths.remember("dataset", p, self.settings)
             self.edit_lq.setText(p)
 
     def _run(self):
@@ -205,9 +210,10 @@ class CheckDatasetPage(QWidget):
             self._start("reject", rows)
 
     def _restore(self):
-        path, _ = QFileDialog.getOpenFileName(self, tr("Journal des rejets", "Rejection log"),
-                                              self._last_manifest or self.edit.text(), "CSV (*.csv)")
+        start = dialog_paths.start_dir("dataset_log", self._last_manifest, self.settings, source=self.edit.text())
+        path, _ = QFileDialog.getOpenFileName(self, tr("Journal des rejets", "Rejection log"), start, "CSV (*.csv)")
         if path:
+            dialog_paths.remember("dataset_log", path, self.settings)
             self._invalidate()
             self._start("restore", path)
 

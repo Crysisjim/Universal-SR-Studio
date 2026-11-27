@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import QThread, Signal, Qt, QTimer
 from PySide6.QtGui import QFont, QPixmap
+from qt_ui import dialog_paths
 from qt_ui.i18n import get_lang, tr
 
 _EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff", ".tif"}
@@ -507,9 +508,11 @@ class ColorFixDialog(QDialog):
         brow.addWidget(ok); brow.addWidget(ca); v.addLayout(brow)
 
     def _browse_ref(self):
-        p, _ = QFileDialog.getOpenFileName(self, tr("Image de référence", "Reference image"), "",
+        start = dialog_paths.start_dir("images", self.ref.text(), self.settings)
+        p, _ = QFileDialog.getOpenFileName(self, tr("Image de référence", "Reference image"), start,
                                            tr("Images (*.png *.tif *.tiff *.jpg *.jpeg *.bmp *.webp);;Tous (*.*)", "Images (*.png *.tif *.tiff *.jpg *.jpeg *.bmp *.webp);;All (*.*)"))
         if p:
+            dialog_paths.remember("images", p, self.settings)
             self.ref.setText(p)
 
     def _apply(self):
@@ -2156,42 +2159,54 @@ class QuickUpscalePage(QWidget):
 
     # ── pickers ──
     def _pick_model(self):
-        p, _ = QFileDialog.getOpenFileName(self, tr("Modèle", "Model"), self.model.text() or "",
+        start = dialog_paths.start_dir("model", self.model.text(), self.settings)
+        p, _ = QFileDialog.getOpenFileName(self, tr("Modèle", "Model"), start,
                                            tr("Modèles (*.safetensors *.pth *.onnx);;Tous (*.*)", "Models (*.safetensors *.pth *.onnx);;All (*.*)"))
         if p:
+            dialog_paths.remember("model", p, self.settings)
             self.model.setText(p); self.settings.set("ups_last_model", p)
 
     def _pick_image(self):
-        p, _ = QFileDialog.getOpenFileName(self, "Image", self.inp.text() or "",
+        start = dialog_paths.start_dir("images", self.inp.text(), self.settings)
+        p, _ = QFileDialog.getOpenFileName(self, "Image", start,
                                            tr(
                                                "Images (*.png *.jpg *.jpeg *.webp *.bmp *.tiff *.tif);;Tous (*.*)",
                                                "Images (*.png *.jpg *.jpeg *.webp *.bmp *.tiff *.tif);;All (*.*)",
                                            ))
         if p:
+            dialog_paths.remember("images", p, self.settings)
             self.inp.setText(p); self.settings.set("ups_last_input", p)
 
     def _pick_input_folder(self):
-        d = QFileDialog.getExistingDirectory(self, tr("Dossier source", "Source folder"), self.inp.text() or "")
+        start = dialog_paths.start_dir("images", self.inp.text(), self.settings)
+        d = QFileDialog.getExistingDirectory(self, tr("Dossier source", "Source folder"), start)
         if d:
+            dialog_paths.remember("images", d, self.settings)
             self.inp.setText(d); self.settings.set("ups_last_input", d)
 
     def _pick_video(self):
+        start = dialog_paths.start_dir("video", self.inp.text(), self.settings)
         p, _ = QFileDialog.getOpenFileName(
-            self, tr("Vidéo", "Video"), self.inp.text() or "",
+            self, tr("Vidéo", "Video"), start,
             tr("Vidéos (*.mp4 *.mkv *.avi *.mov *.webm *.m4v *.wmv *.flv *.ts *.mts);;Tous (*.*)",
                "Videos (*.mp4 *.mkv *.avi *.mov *.webm *.m4v *.wmv *.flv *.ts *.mts);;All (*.*)"))
         if p:
+            dialog_paths.remember("video", p, self.settings)
             self.inp.setText(p); self.settings.set("ups_last_input", p)
 
     def _pick_output_folder(self):
-        d = QFileDialog.getExistingDirectory(self, tr("Dossier sortie", "Output folder"), self.out.text() or "")
+        start = dialog_paths.start_dir("output", self.out.text(), self.settings, source=self.inp.text())
+        d = QFileDialog.getExistingDirectory(self, tr("Dossier sortie", "Output folder"), start)
         if d:
+            dialog_paths.remember("output", d, self.settings)
             self.out.setText(d); self.settings.set("ups_last_output", d)
 
     def _pick_temp_dir(self):
+        start = dialog_paths.start_dir("temp", self.temp_dir.text(), self.settings)
         d = QFileDialog.getExistingDirectory(self, tr("Dossier temporaire (frames)", "Temp folder (frames)"),
-                                              self.temp_dir.text() or "")
+                                              start)
         if d:
+            dialog_paths.remember("temp", d, self.settings)
             self.temp_dir.setText(d); self.settings.set("ups_temp_dir", d)
 
     # ── toggles ──
