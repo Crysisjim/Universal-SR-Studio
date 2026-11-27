@@ -47,6 +47,68 @@ STAGE_VALUES = {
     "final_kernel_range": 17, "lq_usm_radius_range": 9,
 }
 
+# Slider bounds and step. Where the engine has no finite bound, these spans
+# cover the usual OTF settings. Typed and saved values still use _value below.
+_SIGMA_MIN = 0.01
+_RESIZE_MIN = 0.1
+_NOISE_MIN = 0.0
+_JPEG_MIN, _JPEG_MAX = 1, 99
+_KERNEL_MIN, _KERNEL_MAX = 5, 21
+_USM_MIN = 1
+_ODD_KERNEL_SLIDER = (_KERNEL_MIN, _KERNEL_MAX, 2)
+
+FIXED_SLIDER_RANGES = {
+    "blur_sigma": (_SIGMA_MIN, 3.0, 0.01),
+    "blur_sigma2": (_SIGMA_MIN, 1.5, 0.01),
+    "blur_kernel_size": _ODD_KERNEL_SLIDER,
+    "blur_kernel_size2": _ODD_KERNEL_SLIDER,
+    "resize_range": (_RESIZE_MIN, 1.5, 0.01),
+    "resize_range2": (_RESIZE_MIN, 1.2, 0.01),
+    "noise_strength": (_NOISE_MIN, 30.0, 0.1),
+    "noise_strength2": (_NOISE_MIN, 25.0, 0.1),
+    "jpeg_range": (_JPEG_MIN, _JPEG_MAX, 1),
+    "jpeg_range2": (_JPEG_MIN, _JPEG_MAX, 1),
+    "final_kernel_range": _ODD_KERNEL_SLIDER,
+    "lq_usm_radius_range": (_USM_MIN, 25, 1),
+    "posterize_bits_range": (1, 8, 1),
+    "banding_levels_range": (2, 256, 1),
+    "smooth_banding_levels_range": (2, 256, 1),
+    "vhs_strength_range": (0.0, 1.0, 0.01),
+    "disc_blur_radius_range": (0.0, 8.0, 0.1),
+    "vignette_strength_range": (0.0, 1.0, 0.01),
+    "vignette_radius_range": (0.0, 1.0, 0.01),
+    "ca_shift_range": (0, 5, 1),
+    "halation_strength_range": (0.0, 0.3, 0.005),
+    "salt_pepper_amount_range": (0.0, 0.05, 0.0005),
+    "quantize_depth_bits_range": (4, 7, 1),
+    "aliasing_scale_range": (0.5, 1.0, 0.005),
+    "interlace_weave_strength_range": (0.0, 1.0, 0.01),
+    "interlace_flicker_strength_range": (0.0, 1.0, 0.01),
+    "interlace_blend_strength_range": (0.0, 1.0, 0.01),
+    "film_grain_strength_range": (0.0, 0.12, 0.005),
+    "film_grain_size_range": (1, 4, 1),
+    "oversharp_strength_range": (0.0, 2.0, 0.05),
+    "scanlines_strength_range": (0.0, 1.0, 0.01),
+    "scanlines_spacing_range": (2, 4, 1),
+    "screentone_dot_size": (2, 15, 1),
+    "screentone_angle": (0.0, 90.0, 0.5),
+    "dithering_color_ch": (2, 8, 1),
+    "pixelate_size": (2, 16, 1),
+    "sin_shape": (100.0, 600.0, 1),
+    "sin_alpha": (0.0, 0.4, 0.01),
+    "sin_bias": (0.0, 2.0, 0.01),
+    "color_level_high": (0.0, 255.0, 0.5),
+    "color_level_low": (0.0, 255.0, 0.5),
+    "color_level_gamma": (0.7, 1.5, 0.01),
+    "wtp_halo_strength": (0.0, 0.5, 0.01),
+    "wtp_halo_radius": (1, 12, 1),
+    "saturation_range": (0.0, 1.8, 0.01),
+    "shift_range": (0, 8, 1),
+    "dct_block_quality_range": (1.0, 100.0, 1),
+    "dct_block_size_range": (2, 8, 1),
+    "dct_block_chroma_scale_range": (1.0, 2.5, 0.05),
+}
+
 
 def _value(data, key, default):
     try:
@@ -72,7 +134,7 @@ def _pair(value):
 
 
 def _kernel_size(data, key):
-    return max(5, min(21, _value(data, key, STAGE_VALUES[key]) | 1))
+    return max(_KERNEL_MIN, min(_KERNEL_MAX, _value(data, key, STAGE_VALUES[key]) | 1))
 
 
 def fixed_otf_options(data, *, redux):
@@ -85,7 +147,7 @@ def fixed_otf_options(data, *, redux):
         blur_on = _on(data, blur_key)
         model["blur_prob2" if redux and suffix else blur_key] = float(blur_on)
         kernel_type = _choice(data, key("kernel_type"), KERNEL_TYPES)
-        sigma = max(0.01, _value(data, key("blur_sigma"), STAGE_VALUES[key("blur_sigma")]))
+        sigma = max(_SIGMA_MIN, _value(data, key("blur_sigma"), STAGE_VALUES[key("blur_sigma")]))
         size = _kernel_size(data, key("blur_kernel_size"))
         kernels.update({
             key("kernel_list"): [kernel_type], key("kernel_prob"): [1.0],
@@ -98,7 +160,7 @@ def fixed_otf_options(data, *, redux):
         if redux:
             kernels[key("kernel_range")] = _pair(size)
 
-        factor = max(0.1, _value(data, key("resize_range"), STAGE_VALUES[key("resize_range")]))
+        factor = max(_RESIZE_MIN, _value(data, key("resize_range"), STAGE_VALUES[key("resize_range")]))
         if not _on(data, key("resize_prob")):
             factor = 1.0
         model[key("resize_range")] = _pair(factor)
@@ -107,13 +169,13 @@ def fixed_otf_options(data, *, redux):
         noise_on = _on(data, key("noise_on"))
         gaussian = noise_on and _choice(data, key("noise_type"), ("gaussian", "poisson")) == "gaussian"
         model[key("gaussian_noise_prob")] = float(gaussian)
-        strength = max(0.0, _value(data, key("noise_strength"), STAGE_VALUES[key("noise_strength")]))
+        strength = max(_NOISE_MIN, _value(data, key("noise_strength"), STAGE_VALUES[key("noise_strength")]))
         model[key("noise_range")] = _pair(strength if gaussian else 0.0)
         model[key("poisson_scale_range")] = _pair(strength if noise_on and not gaussian else 0.0)
         model[key("gray_noise_prob")] = float(noise_on and _on(data, key("gray_noise_prob")))
 
         jpeg_on = _on(data, key("jpeg_prob"))
-        quality = max(1, min(99, _value(data, key("jpeg_range"), STAGE_VALUES[key("jpeg_range")])))
+        quality = max(_JPEG_MIN, min(_JPEG_MAX, _value(data, key("jpeg_range"), STAGE_VALUES[key("jpeg_range")])))
         model[key("jpeg_prob")] = float(jpeg_on)
         # DiffJPEG has a zero divisor at 100.
         model[key("jpeg_range")] = _pair(quality)
@@ -127,7 +189,7 @@ def fixed_otf_options(data, *, redux):
         kernels["final_kernel_range"] = _pair(_kernel_size(data, "final_kernel_range"))
         model["thicklines_prob"] = float(_on(data, "thicklines_prob"))
         model["lq_usm"] = _on(data, "lq_usm")
-        radius = max(1, _value(data, "lq_usm_radius_range", STAGE_VALUES["lq_usm_radius_range"]))
+        radius = max(_USM_MIN, _value(data, "lq_usm_radius_range", STAGE_VALUES["lq_usm_radius_range"]))
         model["lq_usm_radius_range"] = _pair(radius)
 
     custom = {key: float(_on(data, key)) for key in _ALL_CUSTOM_KEYS if key.endswith("_prob")}
@@ -161,11 +223,11 @@ def fixed_otf_profile(data, *, redux, options=None):
             "size": kernels["blur_kernel_size" + suffix],
             "sigma": kernels["blur_sigma" + suffix][0],
             "resize": _on(data, "resize_prob" + suffix),
-            "factor": max(0.1, _value(data, "resize_range" + suffix, STAGE_VALUES["resize_range" + suffix])),
+            "factor": max(_RESIZE_MIN, _value(data, "resize_range" + suffix, STAGE_VALUES["resize_range" + suffix])),
             "mode": model["resize_mode_list" + suffix][0],
             "noise": _on(data, "noise_on" + suffix),
             "noise_type": _choice(data, "noise_type" + suffix, ("gaussian", "poisson")),
-            "strength": max(0.0, _value(data, "noise_strength" + suffix, STAGE_VALUES["noise_strength" + suffix])),
+            "strength": max(_NOISE_MIN, _value(data, "noise_strength" + suffix, STAGE_VALUES["noise_strength" + suffix])),
             "gray": _on(data, "gray_noise_prob" + suffix),
             "jpeg": bool(model["jpeg_prob" + suffix]),
             "quality": model["jpeg_range" + suffix][0],

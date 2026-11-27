@@ -20,7 +20,11 @@ from PySide6.QtGui import QPixmap, QImage, QPainter
 from PySide6.QtCore import Qt, QThread, Signal, QEvent
 
 from qt_ui.i18n import tr
-from src.core.otf_fixed import CUSTOM_CHOICES, CUSTOM_VALUES, KERNEL_TYPES, RESIZE_MODES, STAGE_VALUES
+from qt_ui.tabs.config_tab import _SliderBox
+from qt_ui.tabs.fixed_otf_tips import fixed_choice_tip, fixed_gate_tip, fixed_value_tip
+from src.core.otf_fixed import (
+    CUSTOM_CHOICES, CUSTOM_VALUES, FIXED_SLIDER_RANGES, KERNEL_TYPES, RESIZE_MODES, STAGE_VALUES,
+)
 
 
 class _ZoomView(QGraphicsView):
@@ -48,6 +52,7 @@ class _ZoomView(QGraphicsView):
 #   ("r",   label, key, "min,max")                   -> range (two entries)
 #   ("e",   label, key, default)                     -> plain entry
 #   ("c",   label, key, [choices], default)          -> combo
+#   ("v",   label, key, default, tooltip)            -> Fixed slider + exact value
 _TABS = [
     ("  Stage 1  ", {
         "left": [
@@ -531,13 +536,13 @@ class DegradationsTab(QWidget):
 
     def _build_fixed_tabs(self):
         def gate(label, key):
-            return ("b", label, "fixed_" + key, False)
+            return ("b", label, "fixed_" + key, False, fixed_gate_tip(key))
 
-        def value(label, key):
-            return ("v", label, "fixed_" + key, STAGE_VALUES[key])
+        def value(label, key, defaults=STAGE_VALUES):
+            return ("v", label, "fixed_" + key, defaults[key], fixed_value_tip(key))
 
         def choice(label, key, choices, default):
-            return ("c", label, "fixed_" + key, choices, default)
+            return ("c", label, "fixed_" + key, choices, default, fixed_choice_tip(key, choices))
 
         for number, suffix, blur in ((1, "", "blur_prob"), (2, "2", "second_blur_prob")):
             left = [
@@ -575,6 +580,10 @@ class DegradationsTab(QWidget):
             ],
         }), tr("Final", "Final"))
 
+        fixed_labels = {
+            "dithering_color_ch": tr("Niveaux par canal", "Levels per channel"),
+            "sin_shape": tr("Période (px)", "Period (px)"),
+        }
         for title, columns in _TABS[2:]:
             fixed_columns = {}
             for side, specs in columns.items():
@@ -589,7 +598,8 @@ class DegradationsTab(QWidget):
                             label = tr("Traitement linéaire des tons sombres", "Linear dark-tone processing")
                         fixed_specs.append(gate(label.removesuffix(" Prob"), args[0]))
                     elif kind == "r" and args[0] in CUSTOM_VALUES:
-                        fixed_specs.append(("v", label, "fixed_" + args[0], CUSTOM_VALUES[args[0]]))
+                        key = args[0]
+                        fixed_specs.append(value(fixed_labels.get(key, label), key, CUSTOM_VALUES))
                     elif kind == "c":
                         options = CUSTOM_CHOICES[args[0]]
                         fixed_specs.append(choice(label, args[0], options, options[0]))
@@ -784,7 +794,7 @@ class DegradationsTab(QWidget):
             elif kind == "b":
                 v.addLayout(self._bool_ctl(*spec[1:]))
             elif kind == "v":
-                v.addLayout(self._entry_ctl(*spec[1:], with_check=False))
+                v.addWidget(self._fixed_value_ctl(*spec[1:]))
         v.addStretch(1)
         s = QScrollArea(); s.setWidgetResizable(True); s.setFrameShape(QFrame.NoFrame); s.setWidget(inner)
         return s
@@ -853,29 +863,45 @@ class DegradationsTab(QWidget):
         self._setters[key] = lambda v, e=e: e.setText(str(v))
         return row
 
-    def _combo_ctl(self, label, key, choices, default):
+    def _fixed_value_ctl(self, label, key, default, tooltip):
+        lo, hi, step = FIXED_SLIDER_RANGES[key.removeprefix("fixed_")]
+        slider = _SliderBox(label, lo, hi, step, default, exact_text=True, tooltip=tooltip)
+        self._getters[key] = slider.entry.text
+        self._setters[key] = slider.set_value
+        return slider
+
+    def _combo_ctl(self, label, key, choices, default, tooltip=""):
         row = QHBoxLayout(); row.setSpacing(6)
-        row.addWidget(QLabel(label)); row.addStretch(1)
+        caption = QLabel(label)
+        row.addWidget(caption); row.addStretch(1)
         cb = QComboBox(); cb.addItems(choices); cb.setCurrentText(default); cb.setFixedWidth(150)
+        if tooltip:
+            caption.setToolTip(tooltip)
+            caption.setBuddy(cb)
+            cb.setToolTip(tooltip)
+            cb.setAccessibleName(label)
         row.addWidget(cb)
         self._getters[key] = lambda cb=cb: cb.currentText()
         self._setters[key] = lambda v, cb=cb: cb.setCurrentText(str(v))
         return row
 
-    def _bool_ctl(self, label, key, default=False):
+    def _bool_ctl(self, label, key, default=False, tooltip=""):
         """A plain on/off control (the checkbox IS the value) — for booleans like lq_usm
         that aren't probabilities. Getter returns 'true'/'false'."""
         row = QHBoxLayout(); row.setSpacing(6)
         chk = QCheckBox(label)
         chk.setChecked(bool(default))
         self._checks[key] = chk
-        try:
-            from qt_ui.i18n import tip_for
-            t = tip_for(key)
-            if t:
-                chk.setToolTip(t)
-        except Exception:
-            pass
+        if tooltip:
+            chk.setToolTip(tooltip)
+        else:
+            try:
+                from qt_ui.i18n import tip_for
+                t = tip_for(key)
+                if t:
+                    chk.setToolTip(t)
+            except Exception:
+                pass
         row.addWidget(chk); row.addStretch(1)
         self._getters[key] = lambda c=chk: "true" if c.isChecked() else "false"
         self._setters[key] = lambda v, c=chk: c.setChecked(str(v).lower() in ("true", "1", "yes", "on"))

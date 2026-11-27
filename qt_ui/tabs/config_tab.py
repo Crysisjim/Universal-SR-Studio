@@ -16,6 +16,7 @@ from __future__ import annotations
 import os
 import math
 import platform
+from decimal import Decimal
 
 from PySide6.QtWidgets import (
     QWidget, QHBoxLayout, QVBoxLayout, QGridLayout, QLabel, QLineEdit, QComboBox,
@@ -204,21 +205,35 @@ class _LogSlider(QWidget):
 
 
 class _SliderBox(QWidget):
-    """Integer slider with a value entry on the right and a label above — faithful
-    to CTk add_slider_param (Batch Size / Accumulate / Patch Size)."""
+    """Slider with a value entry on the right and a label above.
+
+    With exact_text, only slider edits snap to the grid. Typed and loaded text
+    is kept verbatim so existing profiles retain their precision and format.
+    """
     valueChangedF = Signal(float)
 
-    def __init__(self, label, lo, hi, step, value, parent=None):
+    def __init__(self, label, lo, hi, step, value, parent=None, *, exact_text=False, tooltip=""):
         super().__init__(parent)
         self._lo, self._hi, self._step = lo, hi, step
+        self._exact_text = exact_text
+        if exact_text:
+            exponents = (Decimal(str(v)).normalize().as_tuple().exponent for v in (lo, step))
+            self._decimals = max(0, -min(exponents))
         self._steps = max(1, round((hi - lo) / step))
         col = QVBoxLayout(self); col.setContentsMargins(0, 0, 0, 0); col.setSpacing(2)
-        col.addWidget(QLabel(label))
+        caption = QLabel(label)
+        col.addWidget(caption)
         row = QHBoxLayout(); row.setSpacing(6)
         self.sld = QSlider(Qt.Horizontal); self.sld.setRange(0, self._steps)
         row.addWidget(self.sld, 1)
         self.entry = QLineEdit(); self.entry.setFixedWidth(60); row.addWidget(self.entry)
         col.addLayout(row)
+        if tooltip:
+            for widget in (self, caption, self.sld, self.entry):
+                widget.setToolTip(tooltip)
+            caption.setBuddy(self.entry)
+            self.sld.setAccessibleName(label)
+            self.entry.setAccessibleName(label)
         self.sld.valueChanged.connect(self._from_slider)
         self.entry.editingFinished.connect(self._from_entry)
         self.set_value(value)
@@ -231,24 +246,45 @@ class _SliderBox(QWidget):
 
     def _from_slider(self, i):
         v = self._to_val(i)
-        self.entry.blockSignals(True); self.entry.setText(str(int(round(v)))); self.entry.blockSignals(False)
+        displayed = round(v, self._decimals) if self._exact_text else int(round(v))
+        self.entry.blockSignals(True); self.entry.setText(str(displayed)); self.entry.blockSignals(False)
         self.valueChangedF.emit(v)
+
+    def _sync_slider(self, v):
+        if self._exact_text:
+            v = min(self._hi, max(self._lo, v)) if math.isfinite(v) else self._lo
+        previous = self.sld.blockSignals(True)
+        self.sld.setValue(self._to_int(v))
+        self.sld.blockSignals(previous)
+
+    def _entry_value(self):
+        text = self.entry.text()
+        return float(text.replace(",", ".") if self._exact_text else text)
 
     def _from_entry(self):
         try:
-            v = float(self.entry.text())
+            v = self._entry_value()
         except ValueError:
+            if self._exact_text:
+                self._sync_slider(self._lo)
             return
-        self.sld.blockSignals(True); self.sld.setValue(self._to_int(v)); self.sld.blockSignals(False)
+        self._sync_slider(v)
         self.valueChangedF.emit(v)
 
     def set_value(self, v):
-        self.sld.blockSignals(True); self.sld.setValue(self._to_int(v)); self.sld.blockSignals(False)
-        self.entry.setText(str(int(round(v))))
+        if self._exact_text:
+            self.entry.setText(str(v))
+            try:
+                v = self._entry_value()
+            except ValueError:
+                v = self._lo
+        self._sync_slider(v)
+        if not self._exact_text:
+            self.entry.setText(str(int(round(v))))
 
     def value(self):
         try:
-            return float(self.entry.text())
+            return self._entry_value()
         except ValueError:
             return self._lo
 
