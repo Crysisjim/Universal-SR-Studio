@@ -1726,9 +1726,18 @@ def paragonsr2_ultimate(scale: int, num_feat: int = 180, num_groups: int = 9,
         export_safe=kw.pop("export_safe", False),
         window_size=kw.pop("window_size", 12),
         num_tokens=kw.pop("num_tokens", 32),
-        compile_blocks=kw.pop("compile_blocks", True),
+        # USRS: torch.compile (Inductor/Triton) needs sm_70+; GTX 10xx raised
+        # GPUTooOldForTriton at build time, so blocks stay eager there by default.
+        compile_blocks=kw.pop("compile_blocks", _compile_supported()),
         **kw,
     )
+
+
+def _compile_supported() -> bool:
+    try:
+        return (not torch.cuda.is_available()) or torch.cuda.get_device_capability()[0] >= 7
+    except Exception:
+        return False
 
 
 @ARCH_REGISTRY.register()
