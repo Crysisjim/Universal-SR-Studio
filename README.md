@@ -119,7 +119,7 @@ checked.
 - **ESCRealM**: its Flex attention needs `triton`, absent from a standard Windows install and
   unsupported on GPUs older than RTX 20; the app then switches it to the equivalent SDPA
   attention (training and Quick Upscale).
-- **Added after the October sweep** (November 2026, trained and upscaled on real runs): **WSR** and **DUAL** (Rift73), **SPANF3** (AnimeJaNai V3 models load in Quick Upscale).
+- **Added after the October sweep** (November 2026, trained and upscaled on real runs): **WSR** and **DUAL** (Rift73), **SPANF3** (AnimeJaNai V3 models load in Quick Upscale); **UCAN** (CVPR 2026) and **LSM** (CVPR 2026 Findings), official weights load in Quick Upscale; **PULSE** (Phhofm).
 
 | Architecture | Variants | Category | Train · traiNNer-redux | Train · NeoSR | Quick Upscale | Persistent batch |
 |---|---|---|:-:|:-:|:-:|:-:|
@@ -167,6 +167,7 @@ checked.
 | krgn |  | **📦 Other** | — | ✅ | ✅ | ✅ |
 | lkfmixer | `lkfmixer_b`, `lkfmixer_l`, `lkfmixer_t` | **🧪 Experimental / Heavy** | ✅ | — | ✅ | ✅ |
 | lmlt | `lmlt`, `lmlt_base`, `lmlt_large`, `lmlt_tiny` | **🧪 Experimental / Heavy** | ✅ | ✅ | ✅ | ✅ |
+| lsm | `lsm_light`, `lsm_s`, `lsm` | **🆕 New / Community** | ✅ | — | ✅ | ✅ |
 | mambair |  | **🆕 New / Community** | ✅ | — | ✅ | ✅ |
 | mambairv2 |  | **🆕 New / Community** | ✅ | — | ✅ | ✅ |
 | man | `man`, `man_light`, `man_tiny` | **🧪 Experimental / Heavy** | ✅ | ✅ | ✅ | ✅ |
@@ -184,6 +185,7 @@ checked.
 | paragonsr2 | `paragonsr2_photo`, `paragonsr2_pro`, `paragonsr2_realtime`, `paragonsr2_stream`, `paragonsr2_ultimate`, `paragonsr2_ultimate_v2` | **🏆 ParagonSR (Phhofm)** | ✅ | — | ✅ | ✅ |
 | plainusr |  | **📦 Other** | — | ✅ | ✅ | ✅ |
 | plksr | `plksr`, `plksr_tiny` | **🚀 Light / Fast** | ✅ | ✅ | ✅ | ✅ |
+| pulse | `pulse`, `pulse_fast` | **🆕 New / Community** | ✅ | — | ✅ | ✅ |
 | rcan | `rcan`, `rcan_l`, `rcan_unshuffle` | **🎨 GAN / Restoration** | ✅ | ✅ | ✅ | ✅ |
 | realcugan |  | **🚀 Light / Fast** | ✅ | — | ✅ | ✅ |
 | realplksr | `realplksr`, `realplksr_tiny` | **🚀 Light / Fast** | ✅ | ✅ | ✅ | ✅ |
@@ -206,6 +208,7 @@ checked.
 | tfdat |  | **🎞️ Video / Temporal** | ✅ | — | ✅ video (sequence) | — (video) |
 | tfdatv2 |  | **🎞️ Video / Temporal** | ✅ | — | ✅ video (sequence) | — (video) |
 | tscunet |  | **🎞️ Video / Temporal** | ✅ | — | ✅ video (sequence) | — (video) |
+| ucan | `ucan`, `ucan_l` | **🤖 Transformers / Attention** | ✅ | — | ✅ | ✅ |
 | ultracompact |  | **🚀 Light / Fast** | ✅ | — | ✅ | ✅ |
 | wiresr |  | **🆕 New / Community** | ✅ | — | ✅ | ✅ |
 | wsr | `wsr_mobile`, `wsr_superultracompact`, `wsr_ultracompact`, `wsr_compact`, `wsr` | **🚀 Light / Fast** | ✅ | — | ✅ | ✅ |
@@ -427,7 +430,7 @@ contrôle de la taille de sortie.
 - **ESCRealM** : son attention Flex demande `triton`, absent d'une installation Windows
   standard et non supporté avant les RTX 20 ; l'app bascule alors sur l'attention SDPA
   équivalente (entraînement et Quick Upscale).
-- **Ajoutées après la campagne d'octobre** (novembre 2026, entraînées et testées en Quick Upscale) : **WSR** et **DUAL** (Rift73), **SPANF3** (les modèles AnimeJaNai V3 se chargent dans Quick Upscale).
+- **Ajoutées après la campagne d'octobre** (novembre 2026, entraînées et testées en Quick Upscale) : **WSR** et **DUAL** (Rift73), **SPANF3** (les modèles AnimeJaNai V3 se chargent dans Quick Upscale); **UCAN** (CVPR 2026) et **LSM** (CVPR 2026 Findings), poids officiels chargés dans Quick Upscale ; **PULSE** (Phhofm).
 
 | Architecture | Variantes | Catégorie | Entraînement · traiNNer-redux | Entraînement · NeoSR | Quick Upscale | Batch persistant |
 |---|---|---|:-:|:-:|:-:|:-:|
@@ -475,6 +478,7 @@ contrôle de la taille de sortie.
 | krgn |  | **📦 Autres** | — | ✅ | ✅ | ✅ |
 | lkfmixer | `lkfmixer_b`, `lkfmixer_l`, `lkfmixer_t` | **🧪 Expérimental / Lourd** | ✅ | — | ✅ | ✅ |
 | lmlt | `lmlt`, `lmlt_base`, `lmlt_large`, `lmlt_tiny` | **🧪 Expérimental / Lourd** | ✅ | ✅ | ✅ | ✅ |
+| lsm | `lsm_light`, `lsm_s`, `lsm` | **🆕 Nouveaux / Communauté** | ✅ | — | ✅ | ✅ |
 | mambair |  | **🆕 Nouveaux / Communauté** | ✅ | — | ✅ | ✅ |
 | mambairv2 |  | **🆕 Nouveaux / Communauté** | ✅ | — | ✅ | ✅ |
 | man | `man`, `man_light`, `man_tiny` | **🧪 Expérimental / Lourd** | ✅ | ✅ | ✅ | ✅ |
@@ -492,6 +496,7 @@ contrôle de la taille de sortie.
 | paragonsr2 | `paragonsr2_photo`, `paragonsr2_pro`, `paragonsr2_realtime`, `paragonsr2_stream`, `paragonsr2_ultimate`, `paragonsr2_ultimate_v2` | **🆕 Nouveaux / Communauté** | ✅ | — | ✅ | ✅ |
 | plainusr |  | **📦 Autres** | — | ✅ | ✅ | ✅ |
 | plksr | `plksr`, `plksr_tiny` | **🚀 Léger / Rapide** | ✅ | ✅ | ✅ | ✅ |
+| pulse | `pulse`, `pulse_fast` | **🆕 Nouveaux / Communauté** | ✅ | — | ✅ | ✅ |
 | rcan | `rcan`, `rcan_l`, `rcan_unshuffle` | **🎨 GAN / Restauration** | ✅ | ✅ | ✅ | ✅ |
 | realcugan |  | **🚀 Léger / Rapide** | ✅ | — | ✅ | ✅ |
 | realplksr | `realplksr`, `realplksr_tiny` | **🚀 Léger / Rapide** | ✅ | ✅ | ✅ | ✅ |
@@ -514,6 +519,7 @@ contrôle de la taille de sortie.
 | tfdat |  | **🎞️ Vidéo / Temporal** | ✅ | — | ✅ vidéo (séquence) | — (vidéo) |
 | tfdatv2 |  | **🎞️ Vidéo / Temporal** | ✅ | — | ✅ vidéo (séquence) | — (vidéo) |
 | tscunet |  | **🎞️ Vidéo / Temporal** | ✅ | — | ✅ vidéo (séquence) | — (vidéo) |
+| ucan | `ucan`, `ucan_l` | **🤖 Transformers / Attention** | ✅ | — | ✅ | ✅ |
 | ultracompact |  | **🚀 Léger / Rapide** | ✅ | — | ✅ | ✅ |
 | wiresr |  | **🆕 Nouveaux / Communauté** | ✅ | — | ✅ | ✅ |
 | wsr | `wsr_mobile`, `wsr_superultracompact`, `wsr_ultracompact`, `wsr_compact`, `wsr` | **🚀 Léger / Rapide** | ✅ | — | ✅ | ✅ |
