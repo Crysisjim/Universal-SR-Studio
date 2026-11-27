@@ -25,11 +25,12 @@ else:
 
 
 LSM_ARCHS = frozenset({"lsm_light", "lsm_s", "lsm"})
+NTIRE_ARCHS = frozenset({"spanv2", "spanv2_f48", "dwmamba"})
 
 #: Archs that take a single image. MoTSR is a video model (5 frames + recurrence) and
 #: only runs through Quick Upscale's sequence pipeline.
 IMAGE_ARCHS = {"heart", "nerve", "pulse", "wiresr", "fdat_rd", "dat_iln", "scunet_aaf6aa", "wsr",
-               "dual", "spanf3", "ucan", "ucan_l"} | LSM_ARCHS
+               "dual", "spanf3", "ucan", "ucan_l"} | LSM_ARCHS | NTIRE_ARCHS
 
 UCAN_SIGNATURE = (
     "rg_1.residual_group.attn1.relative_position_bias_table.weight",
@@ -53,11 +54,26 @@ def detect_lsm(state_dict) -> str | None:
     return "lsm" if "layers.6.blocks.0.gamma" in state_dict else "lsm_s"
 
 
+def detect_ntire(state_dict) -> str | None:
+    """Identify the NTIRE models from keys, using the width for SPANV2 presets when available."""
+    if {"block_1.c1.conv.weight", "block_2.guidance_map_conv.weight",
+        "conv_near.weight", "pointwise_conv.weight"} <= state_dict.keys():
+        stem = state_dict["block_1.c1.conv.weight"]
+        return "spanv2_f48" if stem is not None and stem.shape[0] == 48 else "spanv2"
+    if {"relative_position_index_SA", "layers.0.layers.0.ll_branch.assm.selectiveScan.A_logs",
+        "layers.0.layers.0.cfi.struct_conv.weight", "layers.0.layers.0.hf_compress.weight"} <= state_dict.keys():
+        return "dwmamba"
+    return None
+
+
 def detect(state_dict) -> str | None:
     """Arch name if the key layout matches one handled here, else None."""
     lsm_arch = detect_lsm(state_dict)
     if lsm_arch:
         return lsm_arch
+    ntire_arch = detect_ntire(state_dict)
+    if ntire_arch:
+        return ntire_arch
     keys = state_dict.keys()
     # FDAT-RD before anything FDAT-like: its checkpoints also satisfy FDAT's detection.
     if ("groups.0.blocks.0.attn.rel_pos_bias" in state_dict
@@ -179,6 +195,67 @@ def pulse_kwargs(sd) -> dict:
     out_ch = in_ch
     scale = int(round(math.sqrt(int(sd["head.0.weight"].shape[0]) / out_ch)))
     return {"scale": scale, "in_ch": in_ch, "out_ch": out_ch, "dim": dim, "n_blocks": n_blocks}
+
+
+def spanv2_kwargs(sd) -> dict:
+    width, in_ch = (int(n) for n in sd["block_1.c1.conv.weight"].shape[:2])
+    scale = math.isqrt(int(sd["conv_near.weight"].shape[0]) // in_ch)
+    return {
+        "scale": scale,
+        "feature_channels": width,
+        "num_in_ch": in_ch,
+        "num_out_ch": int(sd["pointwise_conv.weight"].shape[0]) // scale ** 2,
+        "bias": "block_1.c1.conv.bias" in sd,
+    }
+
+
+def dwmamba_kwargs(sd) -> dict:
+    embed_dim, in_ch = (int(n) for n in sd["conv_first.weight"].shape[:2])
+    groups = {}
+    for key in sd:
+        match = re.fullmatch(r"layers\.(\d+)\.layers\.(\d+)\.ll_branch\.win_mhsa\.relative_position_bias_table", key)
+        if match:
+            group, block = map(int, match.groups())
+            depth, heads = groups.get(group, (0, int(sd[key].shape[1])))
+            groups[group] = max(depth, block + 1), heads
+    depths, num_heads = zip(*(groups[group] for group in sorted(groups)))
+
+    if "conv_up1.weight" in sd:
+        upsampler, scale = "nearest+conv", 4
+    elif "conv_before_upsample.0.weight" in sd:
+        upsampler = "pixelshuffle"
+        stages = [key for key in sd if re.fullmatch(r"upsample\.\d+\.weight", key)]
+        width = int(sd["conv_before_upsample.0.weight"].shape[0])
+        scale = math.prod(math.isqrt(int(sd[key].shape[0]) // width) for key in stages)
+    elif "upsample.0.weight" in sd:
+        upsampler = "pixelshuffledirect"
+        scale = math.isqrt(int(sd["upsample.0.weight"].shape[0]) // in_ch)
+    else:
+        upsampler, scale = "conv", 1
+
+    block = "layers.0.layers.0.ll_branch."
+    hidden = int(sd[block + "convffn1.fc1.weight"].shape[0])
+    mlp_ratio = hidden / embed_dim
+    if int(mlp_ratio * embed_dim) < hidden:
+        mlp_ratio = math.nextafter(mlp_ratio, math.inf)
+    tokens, rank = (int(n) for n in sd[block + "assm.embeddingB.weight"].shape)
+    return {
+        "scale": scale,
+        "in_chans": in_ch,
+        "embed_dim": embed_dim,
+        "d_state": int(sd[block + "assm.selectiveScan.A_logs"].shape[1]),
+        "depths": list(depths),
+        "num_heads": list(num_heads),
+        "window_size": math.isqrt(int(sd["relative_position_index_SA"].shape[0])),
+        "inner_rank": rank,
+        "num_tokens": tokens,
+        "convffn_kernel_size": int(sd[block + "convffn1.dwconv.depthwise_conv.0.weight"].shape[-1]),
+        "mlp_ratio": mlp_ratio,
+        "qkv_bias": block + "wqkv.bias" in sd,
+        "patch_norm": "patch_embed.norm.weight" in sd,
+        "upsampler": upsampler,
+        "resi_connection": "1conv" if "conv_after_body.weight" in sd else "3conv",
+    }
 
 
 def ucan_kwargs(sd) -> dict:
@@ -562,6 +639,7 @@ def shapes_from_file(path: str) -> dict:
 
 
 _KWARGS = {"heart": "heart_kwargs", "nerve": "nerve_kwargs", "pulse": "pulse_kwargs",
+           "spanv2": "spanv2_kwargs", "spanv2_f48": "spanv2_kwargs", "dwmamba": "dwmamba_kwargs",
            "ucan": "ucan_kwargs", "ucan_l": "ucan_kwargs",
            **dict.fromkeys(LSM_ARCHS, "lsm_kwargs"),
            "motsr": "motsr_kwargs",
@@ -586,6 +664,8 @@ def describe(path: str):
         return arch, nerve_kwargs(sd)
     if arch == "pulse":
         return arch, pulse_kwargs(sd)
+    if arch in NTIRE_ARCHS:
+        return arch, describe_state(arch, sd)
     if arch in ("ucan", "ucan_l"):
         return arch, ucan_kwargs(sd)
     if arch in LSM_ARCHS:
@@ -699,7 +779,20 @@ def build(arch: str, state_dict):
         model = getattr(lsm_arch, arch)(**kw)
         model.load_state_dict(state_dict, strict=True)
         return model, kw["scale"], kw
-    if arch in ("ucan", "ucan_l"):
+    if arch in NTIRE_ARCHS:
+        from importlib import import_module
+
+        module = "dwmamba_arch" if arch == "dwmamba" else "spanv2_arch"
+        try:
+            arch_module = import_module(f"traiNNer.archs.{module}")
+        except ModuleNotFoundError as exc:
+            if exc.name != f"traiNNer.archs.{module}" or not __package__:
+                raise
+            # Converter can load these before the engine has received the custom archs.
+            arch_module = import_module(f".custom_archs.{module}", package=__package__)
+        factory = getattr(arch_module, arch)
+        kw = describe_state(arch, state_dict)
+    elif arch in ("ucan", "ucan_l"):
         from importlib import import_module
 
         try:

@@ -23,6 +23,7 @@ Licenses were checked against each upstream repository (October 2026).
 | `paragonsr_arch.py`, `paragonsr2_arch.py`, `resampler.py` | [ParagonSR](https://github.com/Phhofm/ParagonSR) — Phhofm | MIT |
 | `aether_arch.py`, `aether_core.py` | [AetherNet](https://github.com/Phhofm/aethernet) — Phhofm | MIT |
 | `pulse_arch.py` (+ `custom_utils/icnr.py`) | [PULSE](https://huggingface.co/Phips/PULSE) — Philip Hofmann (Phhofm) | MIT |
+| `spanv2_arch.py`, `dwmamba_arch.py` | [NTIRE 2026 Efficient Super-Resolution](https://github.com/Amazingren/NTIRE2026_ESR) — XiaomiMM (SPANV2), WMESR (DWMamba), copyright 2026 BinRen | MIT |
 | `ucan_arch.py` | [UCAN](https://github.com/hokiyoshi/UCAN) — Cao Thien Tan et al. (CVPR 2026) | Apache-2.0 |
 | `lsm_arch.py` | [LSM](https://github.com/MingyuChoi-run/LSM) — Mingyu Choi, Woo Kyoung Han, Sunghoon Im, Kyong Hwan Jin | Apache-2.0 — `licenses/LSM-Apache-2.0.txt` |
 | `gfisrv2_arch.py` | [GFISRv2](https://github.com/umzi2/gfisrv2) — umzi2 | MIT |
