@@ -215,6 +215,12 @@ ARCH_MULTIPLIER = {
     # Estimate, not a real-training run yet.
     "pulse": 150.0,
     "pulse_fast": 182.0,
+    # NTIRE estimates: GTX 1080 Ti, x2, batch 4, LQ 64, FP32 generator fwd+bwd
+    # took ~13/16/320 ms. Add ~30 ms training overhead and normalize to OmniSR.
+    # DWMamba uses the PyTorch scan here; a compatible CUDA kernel can be faster.
+    "spanv2": 105.0,
+    "spanv2_f48": 100.0,
+    "dwmamba": 13.0,
     # UCAN estimates for 2x training, extrapolated from short Pascal generator runs.
     # Paper: 146.3 / 182.4 GMAC at 720p output; the L preset has ~1.29x the parameters.
     "ucan": 2.2,
@@ -405,6 +411,11 @@ ARCH_BASE_VRAM = {
     # the loss networks + OTF buffers that dominate NERVE's 5.4 GB peak stay.
     "pulse": 2.6,
     "pulse_fast": 2.5,
+    # NTIRE estimates at batch 4, LQ 64, FP32: ~84/114/1208 MiB generator
+    # peak allocated plus typical training overhead. DWMamba uses the PyTorch scan.
+    "spanv2": 2.3,
+    "spanv2_f48": 2.4,
+    "dwmamba": 3.6,
     # UCAN estimates at LQ 64, batch 4, FP32: extrapolate generator allocations
     # observed at batch 2 (1.37 / 1.82 GiB) and add typical training overhead.
     "ucan": 5.0,

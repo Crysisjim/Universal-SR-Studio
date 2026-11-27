@@ -13,7 +13,7 @@ import threading
 import traceback
 from typing import Optional, Tuple, Callable
 
-from src.core.arch_infer import LSM_ARCHS, detect_lsm
+from src.core.arch_infer import LSM_ARCHS, NTIRE_ARCHS, detect_lsm, detect_ntire
 from src.core.translations import script_tr as tr
 from src.core import arch_infer
 
@@ -290,6 +290,9 @@ def detect_arch_from_state(state_dict: dict) -> Optional[str]:
     lsm_arch = detect_lsm(state_dict)
     if lsm_arch:
         return lsm_arch
+    ntire_arch = detect_ntire(state_dict)
+    if ntire_arch:
+        return ntire_arch
     keys     = set(state_dict.keys())
     keys_str = " ".join(keys)
     for arch, signatures in ARCH_SIGNATURES.items():
@@ -1946,7 +1949,7 @@ def _persistent_route(model_path: str) -> str:
         return "neosr"
     # + the archs rebuilt by arch_infer (HEART/NERVE/WireSR/FDAT-RD/DAT-iLN/WSR/DUAL),
     # which also run in the traiNNer subprocess
-    if arch in _TRAINNER_SUBPROCESS_ARCHS | LSM_ARCHS | {
+    if arch in _TRAINNER_SUBPROCESS_ARCHS | LSM_ARCHS | NTIRE_ARCHS | {
         "heart", "nerve", "pulse", "wiresr", "fdat_rd", "dat_iln", "wsr", "dual", "spanf3", "ucan", "ucan_l",
     }:
         return "trainner"
@@ -2679,7 +2682,7 @@ def upscale_image(
 
             # HEART / NERVE (traiNNer-redux master) : construits par arch_infer.py dans
             # le runner traiNNer — même chemin qu'en mode portable, une seule implémentation.
-            if detected_arch in LSM_ARCHS | {
+            if detected_arch in LSM_ARCHS | NTIRE_ARCHS | {
                 "heart", "nerve", "pulse", "wiresr", "fdat_rd", "dat_iln", "wsr", "dual", "spanf3", "ucan", "ucan_l",
             }:
                 log(tr(
