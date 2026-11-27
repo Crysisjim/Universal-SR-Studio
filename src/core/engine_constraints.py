@@ -1,80 +1,70 @@
 """pip constraints = exact versions of the shared venv this release was tested with.
 
-Generated 2026-11-26 from runtimes/.venv (torch 2.7.0+cu126). Passed with `-c` to every
-dependency install, so a new user gets the same packages as the tested build instead of
-whatever PyPI serves that day. torch/torchvision and their own dependencies are NOT listed:
-they come from the CUDA wheel index chosen for the user's GPU (as do nvidia-* / triton).
+Generated 2026-11-27 from Dev/venv-torch214 (torch 2.14.1+cu126). The installer passes
+these pins with `-c` to reproduce the tested dependency versions. torch, torchvision,
+nvidia-* and triton are excluded so the installer can select the GPU runtime separately.
 """
 
 CONSTRAINTS = """\
-absl-py==2.5.0
-albucore==0.0.24
+absl-py==2.5.1
 albumentations==2.0.8
-annotated-types==0.8.0
 antialiased-cnns==0.3
-anyio==4.14.2
-certifi==2026.7.22
+anyio==4.16.0
+certifi==2026.11.20
 cffi==2.1.1
-charset-normalizer==3.5.1
-click==8.4.2
+charset-normalizer==3.5.3
+click==8.5.1
 colorama==0.4.6
 einops==0.8.2
 ema-pytorch==0.8.3
-filelock==3.32.3
+filelock==4.2.4
 flatbuffers==25.12.19
-fsspec==2026.7.0
-grpcio==1.83.0
+fsspec==2026.9.0
+grpcio==1.85.4
 h11==0.16.0
-hf-xet==1.6.0
-httpcore==1.0.9
-httpx==0.28.1
-huggingface_hub==1.28.0
-idna==3.19
+hf-xet==1.8.0
+httpcore2==2.16.2
+httpx2==2.16.2
+huggingface_hub==2.5.0
+idna==3.20
 Jinja2==3.1.6
-lmdb==2.3.0
-markdown-it-py==4.2.0
-Markdown==3.10.3
+lmdb==3.0.0
+Markdown==3.11.4
+markdown-it-py==4.3.0
 MarkupSafe==3.0.3
 mdurl==0.1.2
-ml_dtypes==0.6.0
+ml_dtypes==0.7.0
 mpmath==1.3.0
-msgspec==0.21.1
-networkx==3.6.1
-ninja==1.13.2
-numpy==2.5.2
-nvidia-ml-py==13.610.43
-onnx==1.22.0
+msgspec==0.22.0
+networkx==3.7
+numpy==2.5.4
+onnx==1.23.2
 onnxruntime-gpu==1.26.0
-opencv-python-headless==5.0.0.93
-opencv-python==5.0.0.93
-packaging==26.3
-pillow==12.3.0
-protobuf==7.36.0
-pycparser==3.0
-pydantic==2.13.4
-pydantic_core==2.46.4
+opencv-python==5.1.0.95
+packaging==26.4
+pillow==13.0.0
+protobuf==7.36.2
+pycparser==3.12
 Pygments==2.21.0
-pytorch_optimizer==3.10.1
-pyvips-binary==8.18.5
-pyvips==3.1.1
-PyWavelets==1.9.0
-PyYAML==6.0.3
+pytorch_optimizer==4.1.1
+pyvips==3.2.0
+pyvips-binary==8.18.7
+PyWavelets==1.10.0
+PyYAML==6.0.4
 requests==2.34.2
 rich==15.0.0
 safetensors==0.8.0
 scipy==1.18.1
-simsimd==6.5.16
 spandrel==0.4.2
 spandrel_extra_arches==0.2.0
-stringzilla==5.1.2
 sympy==1.14.0
-tensorboard-data-server==0.7.2
 tensorboard==2.21.0
-timm==1.0.28
+tensorboard-data-server==0.7.2
+timm==1.0.31
 toml==0.10.2
-tqdm==4.70.0
-typing-inspection==0.4.4
+tqdm==4.70.1
+truststore==0.10.5
 typing_extensions==4.16.0
-urllib3==2.7.0
-Werkzeug==3.1.8
+urllib3==2.8.0
+Werkzeug==3.1.9
 """

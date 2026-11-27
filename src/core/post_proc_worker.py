@@ -1,7 +1,7 @@
 """
 post_proc_worker.py — Subprocess post-processing worker (TemporalFix + Undistort).
 
-Runs with the venv Python (torch 2.7+cu126 — correct CUDA support for sm_61).
+Runs with the engine venv Python (PyTorch 2.14.1+cu126 on Pascal).
 Protocol: JSON-lines on stdin/stdout, same pattern as persistent_upscale_worker.
 
 Commands:
