@@ -931,7 +931,7 @@ def _apply_stage_noise(img, deg, stage):
     return apply_poisson_noise(img, poisson_range, gray_prob), f"Noise{stage} poisson scale~U{poisson_range}"
 
 
-def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
+def apply_otf_pipeline(img, config: dict, scale: int | None = None) -> Tuple:
     """
     Apply the full OTF degradation pipeline, ported step-for-step from
     RealESRGANModel.feed_data (traiNNer/models/realesrgan_model.py): LQ-USM +
@@ -942,11 +942,19 @@ def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
 
     Reads degradations from either the top level OR a nested [degradations] table
     (NeoSR/Real-ESRGAN style). Custom keys (banding/posterize) are at top level.
+    When scale is omitted, use the config's scale (4 if missing or invalid).
 
     Returns (lq_image, applied_steps_log).
     """
     if not PIL_AVAILABLE:
         return img, ["PIL not available"]
+    if scale is None:
+        try:
+            scale = int(config.get("scale", 4))
+        except (TypeError, ValueError, OverflowError):
+            scale = 4
+        if scale < 1:
+            scale = 4
     if img.mode != "RGB":
         img = img.convert("RGB")
 
@@ -1233,7 +1241,7 @@ def apply_otf_pipeline(img, config: dict, scale: int = 4) -> Tuple:
     return out, log
 
 
-def generate_preview_samples(image_paths: list, config: dict, scale: int = 4,
+def generate_preview_samples(image_paths: list, config: dict, scale: int | None = None,
                               n_samples_per_image: int = 1) -> list:
     """
     Generate preview samples for a list of source images.

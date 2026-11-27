@@ -440,6 +440,8 @@ class _BatchWorker(QThread):
 
 
 class DegradationsTab(QWidget):
+    jpeg_ranges_changed = Signal()
+
     def __init__(self, settings, parent=None):
         super().__init__(parent)
         self.settings = settings
@@ -541,7 +543,9 @@ class DegradationsTab(QWidget):
         row.addWidget(self.phase_info)
         row.addStretch(1)
         self.chk_phase2.toggled.connect(self._on_phase2_toggled)
+        self.chk_phase2.toggled.connect(self.jpeg_ranges_changed)
         self.phase_combo.currentIndexChanged.connect(self._on_phase_switch)
+        self.phase_combo.currentIndexChanged.connect(self.jpeg_ranges_changed)
         return row
 
     def _snapshot(self) -> dict:
@@ -709,6 +713,9 @@ class DegradationsTab(QWidget):
         e_min = QLineEdit(lo.strip()); e_min.setFixedWidth(50); row.addWidget(e_min)
         arrow = QLabel("→"); arrow.setStyleSheet("color:#888;"); row.addWidget(arrow)
         e_max = QLineEdit(hi.strip()); e_max.setFixedWidth(50); row.addWidget(e_max)
+        if key in ("jpeg_range", "jpeg_range2"):
+            e_min.textChanged.connect(self.jpeg_ranges_changed)
+            e_max.textChanged.connect(self.jpeg_ranges_changed)
         self._getters[key] = lambda a=e_min, b=e_max: f"{a.text()},{b.text()}"
 
         def _set_range(v, a=e_min, b=e_max):
@@ -847,9 +854,8 @@ class DegradationsTab(QWidget):
             self.src.setText(last)
         ctl.addWidget(self.src, 1)
         b = QPushButton("…"); b.setFixedWidth(48); b.setFixedHeight(_H); b.clicked.connect(self._browse); ctl.addWidget(b)
-        ctl.addWidget(QLabel(tr("Scale :", "Scale:")))
-        self.scale = QComboBox(); self.scale.addItems(["1", "2", "3", "4", "8"]); self.scale.setCurrentText("4")
-        self.scale.setFixedWidth(60); self.scale.setFixedHeight(_H); ctl.addWidget(self.scale)
+        ctl.addWidget(QLabel(tr("Échelle de la config :", "Config scale:")))
+        self.scale = QLabel("4"); ctl.addWidget(self.scale)
         gen = QPushButton(tr("🎲 Régénérer", "🎲 Regenerate")); gen.setFixedHeight(_H); gen.clicked.connect(self._refresh); ctl.addWidget(gen)
         zoom = QPushButton("🔍 Zoom"); zoom.setObjectName("ghost"); zoom.setFixedHeight(_H); zoom.clicked.connect(self._zoom)
         ctl.addWidget(zoom)
@@ -907,10 +913,7 @@ class DegradationsTab(QWidget):
         # the pending preview will still land via _show/_fail once done.
         if getattr(self, "worker", None) is not None and self.worker.isRunning():
             return
-        try:
-            scale = int(self.scale.currentText())
-        except ValueError:
-            scale = 4
+        scale = int(self.scale.text())
         self.log_lbl.setText(tr("⏳ Génération…", "⏳ Generating…"))
         self.worker = _PreviewWorker(src, self._collect(), scale)
         self.worker.done.connect(self._show)
@@ -952,10 +955,7 @@ class DegradationsTab(QWidget):
             folder = QFileDialog.getExistingDirectory(self, tr("Dossier GT (validation)", "GT folder (validation)"))
         if not folder:
             return
-        try:
-            scale = int(self.scale.currentText())
-        except ValueError:
-            scale = 4
+        scale = int(self.scale.text())
         try:
             variants = max(1, int(self.variants.text()))
         except ValueError:
