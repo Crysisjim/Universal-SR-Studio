@@ -15,6 +15,7 @@ if __package__ in (None, ""):
 from src.core.dataset_tools import DatasetTools
 from src.core.image_io import resize_float
 from src.core.image_metrics import load01, psnr, ssim
+from src.core.translations import script_tr as tr
 
 
 EVENT_PREFIX = "USRS_COMPARE "
@@ -49,7 +50,7 @@ def checkpoint_pairs(experiment):
     return {i: (regular[i], ema[i]) for i in sorted(regular.keys() & ema.keys(), reverse=True)}
 
 
-def _models(paths):
+def _models(paths, t=tr):
     import torch
     from spandrel import ImageModelDescriptor, ModelLoader
 
@@ -72,17 +73,17 @@ def _models(paths):
                         break
                 else:
                     if i == 0 and any(isinstance(weights.get(key), dict) for key in ema_keys):
-                        raise ValueError("Poids sans EMA absents / Non-EMA weights missing")
+                        raise ValueError(t("Poids sans EMA absents", "Non-EMA weights missing"))
                 model = loader.load_from_state_dict(weights)
             else:
                 model = loader.load_from_file(path)
         except Exception as e:
             raise RuntimeError(f"{path}: {type(e).__name__} {e}") from e
         if not isinstance(model, ImageModelDescriptor) or (model.input_channels, model.output_channels) != (3, 3):
-            raise ValueError(f"{path}: modèle image RGB requis / RGB image model required")
+            raise ValueError(t(f"{path}: modèle image RGB requis", f"{path}: RGB image model required"))
         models.append(model.float().eval())
     if models[0].scale != models[1].scale:
-        raise ValueError("Échelles des modèles différentes / Models have different scales")
+        raise ValueError(t("Échelles des modèles différentes", "Models have different scales"))
     return models
 
 
@@ -105,7 +106,7 @@ def compare(paths, gt, lq, emit, preview_stem=None, language="fr"):
     def t(fr, en):
         return en if language == "en" else fr
 
-    models = _models(paths)
+    models = _models(paths, t)
     scale = models[0].scale
     tools = DatasetTools()
     if lq:

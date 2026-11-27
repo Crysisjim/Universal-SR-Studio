@@ -75,7 +75,7 @@ def _infer_image(session, input_path, output_path, out_format, bit_depth, qualit
 
     os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
     _save_output(out_np, output_path, out_format, bit_depth, quality)
-    log(f"[ONNX] Sauvegarde : {output_path}")
+    log(tr(f"[ONNX] Sauvegarde : {output_path}", f"[ONNX] Saving: {output_path}"))
 
 
 def _persistent(session_class):
@@ -90,7 +90,10 @@ def _persistent(session_class):
                 return
             if cmd == "init":
                 session = session_class(req["model"], req.get("ort_options"), notes.append)
-                notes.append(f"[ONNX] Providers actifs = {session.session.get_providers()}")
+                notes.append(tr(
+                    f"[ONNX] Providers actifs = {session.session.get_providers()}",
+                    f"[ONNX] Active providers = {session.session.get_providers()}",
+                ))
                 reply = {"status": "ready", "arch": "onnx"}
             elif cmd == "infer" and session is not None:
                 save = req.get("save", {})
@@ -127,13 +130,16 @@ def main():
     def log(message):
         print(message, flush=True)
 
-    log("[ONNX] Chargement du modele...")
+    log(tr("[ONNX] Chargement du modele...", "[ONNX] Loading model..."))
     try:
         session = OrtImageSession(model_path, options, log)
-        log(f"[ONNX] Providers actifs = {session.session.get_providers()}")
+        log(tr(
+            f"[ONNX] Providers actifs = {session.session.get_providers()}",
+            f"[ONNX] Active providers = {session.session.get_providers()}",
+        ))
         _infer_image(session, input_path, output_path, out_format, bit_depth, quality, log)
     except Exception as e:
-        log(f"[ONNX] ERREUR : {e}")
+        log(tr(f"[ONNX] ERREUR : {e}", f"[ONNX] ERROR: {e}"))
         sys.exit(1)
 
 

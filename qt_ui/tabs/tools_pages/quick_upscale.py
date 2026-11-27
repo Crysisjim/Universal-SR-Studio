@@ -233,7 +233,10 @@ def _reassemble_video(ffmpeg_exe: str, frames_folder: str, fps: float, out_video
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=1800, **kwargs)
         if r.returncode != 0:
             tail = "\n".join((r.stderr or "").splitlines()[-8:])
-            return False, f"ffmpeg (réassemblage) a échoué (code {r.returncode}).\n{tail}"
+            return False, tr(
+                f"ffmpeg (réassemblage) a échoué (code {r.returncode}).\n{tail}",
+                f"ffmpeg (reassembly) failed (code {r.returncode}).\n{tail}",
+            )
         return True, out_video_path
     except Exception as e:
         return False, str(e)
@@ -615,7 +618,8 @@ _VARIANTS_TF = {"classic": tr("Classic (rapide / fallback)", "Classic (fast / fa
                 "s1": tr("s1  (~2 MB, léger)", "s1  (~2 MB, light)"),
                 "s2": tr("s2 ★ (~2 MB, recommandé)", "s2 ★ (~2 MB, recommended)"),
                 "s3": tr("s3  (~2 MB, fort)", "s3  (~2 MB, strong)")}
-_VARIANTS_UD = {"classic": tr("Classic (rapide / fallback)", "Classic (fast / fallback)"), "tmt": "TMT (~8 MB PTH / ~5 MB ONNX)"}
+_VARIANTS_UD = {"classic": tr("Classic (rapide / fallback)", "Classic (fast / fallback)"),
+                "tmt": "TMT (~8 MB PTH / ~5 MB ONNX)"}
 _BACKENDS = {"pytorch": "PyTorch CUDA", "ort": "OnnxRuntime ⚡ (CUDA)",
              "trt": "TRT + OnnxRuntime ⚡⚡", "cpu": "CPU (PyTorch)"}
 

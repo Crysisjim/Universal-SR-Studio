@@ -1058,7 +1058,7 @@ def _onnx_upscale(
         return False, tr(f"Impossible de charger le modele ONNX : {e}", f"Could not load the ONNX model: {e}")
 
     active = sess.session.get_providers()
-    log(f"ONNX: providers actifs = {active}")
+    log(tr(f"ONNX: providers actifs = {active}", f"ONNX: active providers = {active}"))
     _prog(0.25)
 
     # Load image
@@ -1778,7 +1778,10 @@ class PersistentBatchSession:
             return False
         worker = _ONNX_RUNNER if self._onnx else _PERSISTENT_WORKER
         if not os.path.isfile(worker):
-            self._log(f"[PersistentBatch] Worker introuvable : {worker}")
+            self._log(tr(
+                f"[PersistentBatch] Worker introuvable : {worker}",
+                f"[PersistentBatch] Worker not found: {worker}",
+            ))
             return False
 
         _env = os.environ.copy()
@@ -1829,9 +1832,12 @@ class PersistentBatchSession:
             self.scale = resp.get("scale", 2)
             self._ready = True
             if self._onnx:
-                self._log(resp.get("note", "[ONNX] Session initialisée"))
+                self._log(resp.get("note", tr("[ONNX] Session initialisée", "[ONNX] Session initialized")))
             else:
-                self._log(f"[PersistentBatch] Prêt — arch={self.arch} scale={self.scale}×")
+                self._log(tr(
+                    f"[PersistentBatch] Prêt — arch={self.arch} scale={self.scale}×",
+                    f"[PersistentBatch] Ready — arch={self.arch} scale={self.scale}×",
+                ))
             return True
         else:
             self._log(tr(
@@ -3254,7 +3260,7 @@ def _guided_color_fix_subprocess(sr_np, ref_pil, device="auto"):
                            text=True, encoding="utf-8", errors="replace",
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         if r.returncode != 0 or not os.path.isfile(out_p):
-            raise RuntimeError((r.stderr or r.stdout or "échec").strip()[-300:])
+            raise RuntimeError((r.stderr or r.stdout or tr("échec", "failed")).strip()[-300:])
         return np.load(out_p)
 
 
