@@ -6,8 +6,10 @@ portable exe does not bundle onnxruntime. Mirrors _onnx_upscale() in
 quick_upscale.py.
 
 Usage:
-    python onnx_runner.py <model.onnx> <input> <output> [out_format] [bit_depth] [quality]
+    python onnx_runner.py <model.onnx> <input> <output> [out_format] [bit_depth] [quality] [ort_options_json]
+    python onnx_runner.py --persistent   # JSON-lines protocol used by Quick Upscale
 """
+import json
 import sys
 import os
 
@@ -53,74 +55,81 @@ def _save_output(arr, path, out_format, bit_depth, quality):
         im.save(path)
 
 
-def main():
-    if len(sys.argv) < 4:
-        print("Usage: onnx_runner.py <model.onnx> <input> <output> [fmt] [bits] [quality]", flush=True)
-        sys.exit(2)
-
-    model_path, input_path, output_path = sys.argv[1], sys.argv[2], sys.argv[3]
-    out_format = sys.argv[4] if len(sys.argv) > 4 else "PNG"
-    bit_depth = int(sys.argv[5]) if len(sys.argv) > 5 else 8
-    quality = int(sys.argv[6]) if len(sys.argv) > 6 else 95
-
-    # torch BEFORE onnxruntime: onnxruntime-gpu then reuses the CUDA 12 / cuDNN 9 DLLs
-    # shipped with torch (no separate CUDA install needed).
-    providers = []
-    try:
-        import torch
-        if torch.cuda.is_available():
-            providers.append("CUDAExecutionProvider")
-    except Exception:
-        pass
-    providers.append("CPUExecutionProvider")
-    try:
-        import onnxruntime as ort
-    except ImportError:
-        print("[ONNX] ERREUR : onnxruntime non installé dans le venv.", flush=True)
-        sys.exit(1)
-    try:
-        ort.set_default_logger_severity(4)  # native ORT log = UTF-16 text -> garbage in the UI log
-    except Exception:
-        pass
+def _infer_image(session, input_path, output_path, out_format, bit_depth, quality, log):
     import numpy as np
     from PIL import Image
 
-    print("[ONNX] Chargement du modele...", flush=True)
-    try:
-        so = ort.SessionOptions()
-        so.log_severity_level = 4
-        sess = ort.InferenceSession(model_path, so, providers=providers)
-    except Exception as e:
-        print(f"[ONNX] ERREUR chargement : {e}", flush=True)
-        sys.exit(1)
-    print(f"[ONNX] Providers actifs = {sess.get_providers()}", flush=True)
-    if "CUDAExecutionProvider" in providers and "CUDAExecutionProvider" not in sess.get_providers():
-        print(f"[ONNX] ⚠ GPU refusé par onnxruntime {ort.__version__} → calcul sur CPU (lent). "
-              "onnxruntime-gpu >= 1.27 est compilé pour CUDA 13 (incompatible avec PyTorch CUDA 12 "
-              "et les GPU Pascal) : Paramètres → « Installer / Réinstaller dépendances » remet la "
-              "bonne version.", flush=True)
-
-    img = Image.open(input_path).convert("RGB")
-    img_np = np.array(img).astype(np.float32) / 255.0
+    with Image.open(input_path) as img:
+        img_np = np.asarray(img.convert("RGB"), dtype=np.float32) / 255.0
     img_t = np.transpose(img_np, (2, 0, 1))[np.newaxis]  # [1,3,H,W]
-
-    inp_name = sess.get_inputs()[0].name
-    if "float16" in sess.get_inputs()[0].type:
-        img_t = img_t.astype(np.float16)
-
-    print(f"[ONNX] Inference {img.width}x{img.height}...", flush=True)
-    try:
-        out_np = sess.run(None, {inp_name: img_t})[0]
-    except Exception as e:
-        print(f"[ONNX] ERREUR inference : {e}", flush=True)
-        sys.exit(1)
+    log(f"[ONNX] Inference {img_t.shape[3]}x{img_t.shape[2]}...")
+    out_np = session.run(img_t)
 
     out_np = out_np.astype(np.float32).squeeze(0).clip(0, 1)  # [3,H,W]
     out_np = np.transpose(out_np, (1, 2, 0))                  # [H,W,3]
 
     os.makedirs(os.path.dirname(os.path.abspath(output_path)) or ".", exist_ok=True)
     _save_output(out_np, output_path, out_format, bit_depth, quality)
-    print(f"[ONNX] Sauvegarde : {output_path}", flush=True)
+    log(f"[ONNX] Sauvegarde : {output_path}")
+
+
+def _persistent(session_class):
+    session = None
+    notes = []
+    for line in sys.stdin:
+        notes.clear()
+        try:
+            req = json.loads(line)
+            cmd = req.get("cmd")
+            if cmd == "quit":
+                return
+            if cmd == "init":
+                session = session_class(req["model"], req.get("ort_options"), notes.append)
+                notes.append(f"[ONNX] Providers actifs = {session.session.get_providers()}")
+                reply = {"status": "ready", "arch": "onnx"}
+            elif cmd == "infer" and session is not None:
+                save = req.get("save", {})
+                _infer_image(session, req["input"], req["output"], save.get("format", "PNG"),
+                             save.get("bit_depth", 8), save.get("quality", 95), lambda _: None)
+                reply = {"status": "ok", "msg": req["output"]}
+            else:
+                reply = {"status": "error", "msg": f"Unknown ONNX worker command: {cmd}"}
+        except Exception as e:
+            reply = {"status": "error", "msg": str(e)}
+        if notes:
+            reply["note"] = "\n".join(notes)
+        print(json.dumps(reply, ensure_ascii=False), flush=True)
+
+
+def main():
+    # The portable app ships raw src/core scripts for the engine venv to run.
+    sys.path.append(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+    from src.core.ort_session import OrtImageSession
+
+    if sys.argv[1:] == ["--persistent"]:
+        _persistent(OrtImageSession)
+        return
+    if len(sys.argv) < 4:
+        print("Usage: onnx_runner.py <model.onnx> <input> <output> [fmt] [bits] [quality] [ort_options_json]", flush=True)
+        sys.exit(2)
+
+    model_path, input_path, output_path = sys.argv[1:4]
+    out_format = sys.argv[4] if len(sys.argv) > 4 else "PNG"
+    bit_depth = int(sys.argv[5]) if len(sys.argv) > 5 else 8
+    quality = int(sys.argv[6]) if len(sys.argv) > 6 else 95
+    options = json.loads(sys.argv[7]) if len(sys.argv) > 7 else None
+
+    def log(message):
+        print(message, flush=True)
+
+    log("[ONNX] Chargement du modele...")
+    try:
+        session = OrtImageSession(model_path, options, log)
+        log(f"[ONNX] Providers actifs = {session.session.get_providers()}")
+        _infer_image(session, input_path, output_path, out_format, bit_depth, quality, log)
+    except Exception as e:
+        log(f"[ONNX] ERREUR : {e}")
+        sys.exit(1)
 
 
 if __name__ == "__main__":

@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QThread, Signal
 from PySide6.QtGui import QFont
 
-from qt_ui.i18n import tr
+from qt_ui.i18n import get_lang, tr
 
 
 class _ConvertWorker(QThread):
@@ -140,20 +140,18 @@ class ConverterPage(QWidget):
                                  "ONNX operator set version. 17 = recent (recommended).\n"
                                  "Lower it (14, 11…) if your inference engine is old and rejects the model."))
         r2.addWidget(self.opset); r2.addSpacing(24)
-        r2.addWidget(QLabel(tr("Taille fixe ONNX :", "Fixed ONNX size:")))
+        self.static_shape = QCheckBox(tr("Forcer ONNX statique", "Force static ONNX"))
+        self.static_shape.setToolTip(tr(
+            "Décochez pour laisser l’exporteur choisir. Le pixel-unshuffle impose une taille fixe.",
+            "Leave unchecked to let the exporter choose. Pixel unshuffle requires a fixed size."))
+        r2.addWidget(self.static_shape)
         self.onnx_size = QLineEdit(); self.onnx_size.setFixedWidth(100)
-        self.onnx_size.setPlaceholderText(tr("dynamique", "dynamic"))
+        self.onnx_size.setPlaceholderText(tr("Auto", "Auto"))
         self.onnx_size.setToolTip(tr(
-            "Vide = ONNX à taille d'entrée dynamique.\n"
-            "Ex. « 960x540 » = graphe figé à cette résolution d'entrée exacte.\n"
-            "Obligatoire pour les archs à attention à fenêtres (FDAT, SRFormer, SwinIR, HAT…) :\n"
-            "leur export dynamique ne fonctionne qu'en 64x64. Un ONNX à taille fixe est aussi\n"
-            "le plus rapide pour vs-mlrt / TensorRT.",
-            "Empty = dynamic-size ONNX.\n"
-            "E.g. “960x540” = graph frozen at that exact input resolution.\n"
-            "Required for window-attention archs (FDAT, SRFormer, SwinIR, HAT…):\n"
-            "their dynamic export only works at 64x64. A fixed-size ONNX is also\n"
-            "the fastest for vs-mlrt / TensorRT."))
+            "Saisissez la largeur × hauteur d’entrée exacte, par ex. 960x544.\n"
+            "Laissez vide pour un choix automatique. Pour un export statique, la tuile fait au moins 64×64.",
+            "Enter the exact input width × height, e.g. 960x544.\n"
+            "Leave blank for automatic sizing. A static export uses a tile of at least 64×64."))
         r2.addWidget(self.onnx_size); r2.addSpacing(24)
         self.tf32 = QCheckBox(tr("TF32 (matmul rapide RTX 3000+)", "TF32 (fast matmul RTX 3000+)"))
         self.tf32.setToolTip(tr("Active les calculs matriciels TF32 (plus rapides) pendant la conversion.\n"
@@ -161,6 +159,13 @@ class ConverterPage(QWidget):
                                 "Enables TF32 matrix math (faster) during conversion.\n"
                                 "No effect on GPUs older than RTX 3000."))
         r2.addWidget(self.tf32); r2.addStretch(1)
+        self.fp16_io = QCheckBox(tr("Entrées et sorties ONNX en FP16", "FP16 ONNX inputs and outputs"))
+        self.fp16_io.setToolTip(tr("Les entrées et sorties restent en FP32 par défaut.",
+                                   "Inputs and outputs remain FP32 by default."))
+        pv.addWidget(self.fp16_io)
+        for key in ("onnx", "trt", "ncnn", "fp16"):
+            self.chk[key].toggled.connect(self._sync_onnx_options)
+        self._sync_onnx_options()
         root.addWidget(pbox)
 
         self.btn = QPushButton(tr("Convertir", "Convert"))
@@ -175,6 +180,12 @@ class ConverterPage(QWidget):
         self.log.setFont(QFont("Consolas", 10))
         self.log.setMaximumBlockCount(2000)
         root.addWidget(self.log, 1)
+
+    def _sync_onnx_options(self, *_):
+        graph = any(self.chk[key].isChecked() for key in ("onnx", "trt", "ncnn"))
+        for widget in (self.opset, self.static_shape, self.onnx_size):
+            widget.setEnabled(graph)
+        self.fp16_io.setEnabled(graph and self.chk["fp16"].isChecked())
 
     def _path_row(self, parent_layout, label, is_file):
         row = QHBoxLayout()
@@ -207,7 +218,10 @@ class ConverterPage(QWidget):
             self.log.appendPlainText("⚠️ " + tr("Sélectionne au moins un format.", "Select at least one format."))
             return
         opts["opset"] = int(self.opset.currentText())
-        opts["onnx_size"] = self.onnx_size.text().strip()
+        opts["onnx_size"] = self.onnx_size.text().strip() if self.onnx_size.isEnabled() else ""
+        opts["static_shape"] = self.static_shape.isChecked()
+        opts["keep_io_types"] = not self.fp16_io.isChecked()
+        opts["lang"] = get_lang()
         opts["tf32"] = self.tf32.isChecked()
         self.log.clear()
         self.btn.setEnabled(False); self.btn.setText("Conversion…")

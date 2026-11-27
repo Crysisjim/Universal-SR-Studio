@@ -22,11 +22,11 @@ import time
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QLineEdit, QComboBox,
     QPushButton, QCheckBox, QPlainTextEdit, QProgressBar, QFileDialog, QFrame,
-    QDialog, QSlider, QMessageBox, QSizePolicy, QSplitter, QRadioButton, QButtonGroup,
+    QDialog, QDialogButtonBox, QSlider, QMessageBox, QSizePolicy, QSplitter, QRadioButton, QButtonGroup,
 )
 from PySide6.QtCore import QThread, Signal, Qt, QTimer
 from PySide6.QtGui import QFont, QPixmap
-from qt_ui.i18n import tr
+from qt_ui.i18n import get_lang, tr
 
 _EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".tiff", ".tif"}
 _EXT_MAP = {"PNG": ".png", "JPEG": ".jpg", "JPG": ".jpg", "WEBP": ".webp", "TIFF": ".tif", "BMP": ".bmp"}
@@ -1035,7 +1035,7 @@ class _UpscaleWorker(QThread):
                     color_fix=o["color_fix"], color_fix_wavelets=o["cf_wavelets"],
                     color_fix_radius=o["cf_radius"], color_fix_fast=o["cf_fast"],
                     color_fix_strength=o["cf_strength"], color_fix_planes=o["cf_planes"],
-                    color_fix_device=o["cf_device"], color_fix_ref=o["cf_ref"])
+                    color_fix_device=o["cf_device"], color_fix_ref=o["cf_ref"], ort_options=o.get("ort_options"))
 
     def _single(self, upscale_image, cb):
         o = self.o; self.timing.emit("")
@@ -1059,11 +1059,13 @@ class _UpscaleWorker(QThread):
         # CPU-only) instead of the engine venv's CUDA torch. Same fallback
         # pattern as _folder() now applied here for consistency.
         _session = None
-        if o.get("persistent") and not o["model"].lower().endswith(".onnx"):
+        is_onnx = o["model"].lower().endswith(".onnx")
+        if o.get("persistent"):
             try:
                 from src.core.quick_upscale import make_persistent_session
                 _session = make_persistent_session(o["model"], tile_size=o["tile"], tile_pad=o["tile_pad"],
-                                                   use_amp=o["amp"], log=cb, scale_hint=o["scale"])
+                                                   use_amp=o["amp"], log=cb, scale_hint=o["scale"],
+                                                   ort_options=o.get("ort_options"))
                 if _session is not None:
                     # A10/A11: the worker writes the chosen format, bit depth and quality
                     _session.save_opts = {"format": o["out_format"], "bit_depth": o["bit_depth"],
@@ -1081,7 +1083,7 @@ class _UpscaleWorker(QThread):
             if _extra.get("note"):  # worker auto-tile after a CUDA OOM
                 cb(_extra["note"])
             # Subprocess persistant ne fait pas le Color Fix -> appliqué ici (numpy/PIL, pas besoin de torch).
-            if ok and o.get("color_fix", "none") != "none" and o.get("cf_strength", 0.0) > 0.0:
+            if ok and not is_onnx and o.get("color_fix", "none") != "none" and o.get("cf_strength", 0.0) > 0.0:
                 try:
                     from src.core.quick_upscale import color_fix_image as _cfi, load_color_fix_ref as _cfref
                     import numpy as _np
@@ -1456,14 +1458,14 @@ class _UpscaleWorker(QThread):
                 cb(tr(f"[Avancé] helpers indisponibles ({e}) — mode normal", f"[Advanced] helpers unavailable ({e}) — normal mode"))
             _TRAINNER_VENV_PY = None
 
-        if o["persistent"] and o["model"].lower().endswith(".onnx"):
-            cb(tr("[Persistent] Non disponible pour ONNX — une session ONNX par image",
-                  "[Persistent] Not available for ONNX — one ONNX session per image"))
-        elif o["persistent"] and _TRAINNER_VENV_PY:
+        is_onnx = o["model"].lower().endswith(".onnx")
+        ort_opts = o.get("ort_options") or {}
+        replay = is_onnx and ort_opts.get("cuda_graph") and ort_opts.get("backend", "auto") in ("auto", "cuda")
+        if o["persistent"] or replay:
             try:
                 from src.core.quick_upscale import make_persistent_session
                 _session = make_persistent_session(o["model"], tile_size=o["tile"], tile_pad=o["tile_pad"],
-                                                   use_amp=o["amp"], log=cb, scale_hint=o["scale"])
+                                                   use_amp=o["amp"], log=cb, scale_hint=o["scale"], ort_options=ort_opts)
                 if _session is not None:
                     # A10/A11: the worker writes the chosen format, bit depth and quality
                     _session.save_opts = {"format": o["out_format"], "bit_depth": o["bit_depth"],
@@ -1579,7 +1581,7 @@ class _UpscaleWorker(QThread):
                         cb(_extra["note"])
                     # Le subprocess persistant ne fait PAS le Color Fix → on l'applique ici
                     # (color_fix_image = numpy/PIL, pas besoin de torch en-process).
-                    if ok and o.get("color_fix", "none") != "none" and o.get("cf_strength", 0.0) > 0.0:
+                    if ok and not is_onnx and o.get("color_fix", "none") != "none" and o.get("cf_strength", 0.0) > 0.0:
                         try:
                             from src.core.quick_upscale import color_fix_image as _cfi, load_color_fix_ref as _cfref
                             import numpy as _np
@@ -1723,7 +1725,10 @@ class QuickUpscalePage(QWidget):
         self.model.setToolTip(tr("Modèle SR à utiliser pour l'upscale (.pth, .safetensors ou .onnx).",
                                  "SR model used for upscaling (.pth, .safetensors or .onnx)."))
         bm = QPushButton("…"); bm.setObjectName("ghost"); bm.setFixedSize(40, 28); bm.clicked.connect(self._pick_model)
-        _path_row(tr("Modèle (.pth/.safetensors/.onnx) :", "Model (.pth/.safetensors/.onnx):"), self.model, [bm])
+        self.ort_btn = QPushButton("ONNX Runtime…"); self._slim_btn(self.ort_btn)
+        self.ort_btn.setToolTip(tr("Réglages d’inférence pour les modèles ONNX.", "Inference settings for ONNX models."))
+        self.ort_btn.clicked.connect(self._open_ort)
+        _path_row(tr("Modèle (.pth/.safetensors/.onnx) :", "Model (.pth/.safetensors/.onnx):"), self.model, [bm, self.ort_btn])
 
         self.inp = QLineEdit(settings.get("ups_last_input", "") or "")
         self.inp.setToolTip(tr("Image unique, dossier d'images (traitement par lot), OU fichier vidéo "
@@ -2085,6 +2090,7 @@ class QuickUpscalePage(QWidget):
 
     def _sync_applicability(self, *_):
         inp = self.inp.text().strip(); model = self.model.text().strip()
+        self.ort_btn.setEnabled(model.lower().endswith(".onnx"))
         is_video = os.path.isfile(inp) and os.path.splitext(inp)[1].lower() in _VIDEO_EXT
         is_single = os.path.isfile(inp) and not is_video
         temporal = (is_video or os.path.isdir(inp)) and self._temporal_model(model)
@@ -2207,6 +2213,61 @@ class QuickUpscalePage(QWidget):
 
     def _open_ud(self):
         UndistortDialog(self.settings, self._tf, self).exec()
+
+    def _ort_options(self):
+        saved = self.settings.get("ups_ort_options", {})
+        return {**(saved if isinstance(saved, dict) else {}), "lang": get_lang()}
+
+    def _open_ort(self):
+        saved = self._ort_options()
+        dlg = QDialog(self); dlg.setWindowTitle("ONNX Runtime")
+        layout = QGridLayout(dlg)
+        backend = QComboBox()
+        for label, value in ((tr("Auto (CUDA ou CPU)", "Auto (CUDA or CPU)"), "auto"),
+                             ("CUDA", "cuda"), ("TensorRT", "trt"), ("CPU", "cpu")):
+            backend.addItem(label, value)
+        backend.setCurrentIndex(max(0, backend.findData(saved.get("backend", "auto"))))
+        backend.setToolTip(tr("TensorRT peut basculer sur CUDA puis sur CPU selon les fournisseurs disponibles.",
+                              "TensorRT can fall back to CUDA and then CPU depending on available providers."))
+        layout.addWidget(QLabel(tr("Fournisseur", "Provider")), 0, 0)
+        layout.addWidget(backend, 0, 1)
+
+        level = QComboBox()
+        for label, value in ((tr("Toutes (niveau 5)", "All (level 5)"), "all"),
+                             (tr("Étendues", "Extended"), "extended"),
+                             (tr("De base", "Basic"), "basic"),
+                             (tr("Désactivées", "Disabled"), "disabled")):
+            level.addItem(label, value)
+        level.setCurrentIndex(max(0, level.findData(saved.get("optimization", "all"))))
+        layout.addWidget(QLabel(tr("Optimisations du graphe", "Graph optimizations")), 1, 0)
+        layout.addWidget(level, 1, 1)
+
+        graph = QCheckBox("CUDA Graph")
+        graph.setChecked(bool(saved.get("cuda_graph", False)))
+        graph.setToolTip(tr("Rejoue le graphe CUDA en lot pour un ONNX à dimensions fixes et calculé entièrement avec CUDA.",
+                            "Replays the CUDA graph during batch runs for a fixed-shape ONNX model running entirely on CUDA."))
+        engine_cache = QCheckBox(tr("Cache des moteurs TensorRT", "TensorRT engine cache"))
+        engine_cache.setChecked(bool(saved.get("trt_engine_cache", True)))
+        timing_cache = QCheckBox(tr("Cache des mesures TensorRT", "TensorRT timing cache"))
+        timing_cache.setChecked(bool(saved.get("trt_timing_cache", True)))
+        for row, widget in enumerate((graph, engine_cache, timing_cache), 2):
+            layout.addWidget(widget, row, 0, 1, 2)
+
+        def sync_backend():
+            value = backend.currentData()
+            graph.setEnabled(value in ("auto", "cuda"))
+            engine_cache.setEnabled(value == "trt")
+            timing_cache.setEnabled(value == "trt")
+
+        backend.currentIndexChanged.connect(sync_backend)
+        sync_backend()
+        buttons = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        buttons.accepted.connect(dlg.accept); buttons.rejected.connect(dlg.reject)
+        layout.addWidget(buttons, 5, 0, 1, 2)
+        if dlg.exec() == QDialog.Accepted:
+            self.settings.set("ups_ort_options", {"backend": backend.currentData(), "optimization": level.currentData(),
+                                                   "cuda_graph": graph.isChecked(), "trt_engine_cache": engine_cache.isChecked(),
+                                                   "trt_timing_cache": timing_cache.isChecked()})
 
     def _open_enc(self):
         EncodeOptionsDialog(self.settings, self._enc, self).exec()
@@ -2355,6 +2416,7 @@ class QuickUpscalePage(QWidget):
 
         opts = {
             "model": model, "input": inp, "actual_out": actual_out, "out_suffix": out_suffix, "out_ext": out_ext,
+            "ort_options": self._ort_options(),
             "scale": scale, "tile": tile, "tile_pad": tile_pad, "amp": self.amp.isChecked(),
             "out_format": self.fmt.currentText(), "bit_depth": bit_depth, "quality": quality,
             "serialize": self.serialize.isChecked(), "serialize_start": ser_start,
