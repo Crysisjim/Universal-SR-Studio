@@ -497,6 +497,17 @@ elif not os.path.exists(_git_head):
 else:
     _used_git = True
     log(tr(f"Mise à jour Git (branche {{GIT_BRANCH}})...", f"Git pull (branch {{GIT_BRANCH}})..."))
+    # The app patches tracked engine files at every launch (engine_patches, runner
+    # _patch_*): git then refuses checkout / pull ("local changes would be
+    # overwritten") and an update from v2.6.0 failed. Set them aside (recoverable
+    # with "git stash list"); they are re-applied at the next launch. Untracked
+    # files (datasets, experiments, injected archs) are not touched.
+    _dirty = subprocess.run(['git', 'status', '--porcelain', '--untracked-files=no'],
+                            cwd=TARGET, capture_output=True, text=True).stdout.strip()
+    if _dirty:
+        log(tr("Modifications locales du moteur (patchs de l'app) mises de côté : git stash...",
+               "Local engine changes (app patches) set aside: git stash..."))
+        subprocess.call(['git', 'stash', 'push', '-m', 'usrs-before-update'], cwd=TARGET, shell=True)
     subprocess.call(['git', 'checkout', GIT_BRANCH], cwd=TARGET, shell=True)
     _rc = subprocess.call(['git', 'pull', 'origin', GIT_BRANCH], cwd=TARGET, shell=True)
     _clone_ok = (_rc == 0)

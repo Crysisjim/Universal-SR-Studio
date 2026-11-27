@@ -629,7 +629,10 @@ class SettingsTab(QWidget):
         from src.core import engine_paths as _ep
         pin = _ep.REDUX_GIT_PIN if name == "TraiNNer-Redux" else _ep.NEOSR_GIT_PIN
         if pin:
-            self._git(["cmd", "/c", f"git fetch origin && git checkout {pin}"], path, f"Update {name}")
+            # App patches modify tracked engine files: set them aside first or the
+            # checkout refuses (they are re-applied at the next launch).
+            self._git(["cmd", "/c", f"git stash push -m usrs-before-update & git fetch origin && git checkout {pin}"],
+                      path, f"Update {name}")
         else:
             self._git(["git", "pull"], path, f"Update {name}")
 
