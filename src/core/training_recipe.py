@@ -199,6 +199,17 @@ def _apply_otf(config, generated, profile, redux):
         config.update(lq_usm=False, thicklines_prob=0.0)
         for key in _ALL_CUSTOM_KEYS:
             config.pop(key, None)
+        # The recipe owns these draws as well as the scalar probabilities and ranges.
+        for suffix in ("", "2", "3"):
+            for field in ("resize_mode_list", "resize_mode_prob"):
+                key = field + suffix
+                config[key] = generated[key]
+        kernels = generated["datasets"]["train"]
+        for suffix in ("", "2"):
+            for field in ("kernel_list", "kernel_prob", "kernel_range", "betag_range", "betap_range"):
+                key = field + suffix
+                train[key] = kernels[key]
+        train["final_kernel_range"] = kernels["final_kernel_range"]
         for key in profile:
             engine_key = "blur_prob2" if key == "second_blur_prob" else key
             if engine_key in generated["datasets"]["train"]:
@@ -214,6 +225,13 @@ def _apply_otf(config, generated, profile, redux):
         # NeoSR overlays [degradations] onto [datasets.train] at startup.
         neo_options = generated["degradations"]
         degradations.update({key: neo_options[key] for key in profile if key in neo_options})
+        for suffix in ("", "2"):
+            for field in ("kernel_list", "kernel_prob", "betag_range", "betap_range"):
+                key = field + suffix
+                degradations[key] = neo_options[key]
+        for key in ("blur_prob", "jpeg_prob2", "resize_mode_list", "resize_mode_prob",
+                    "resize_mode_list2", "resize_mode_prob2", "resize_mode_list3", "resize_mode_prob3"):
+            degradations.pop(key, None)
 
 
 def save_recipe(stages, folder, *, redux):

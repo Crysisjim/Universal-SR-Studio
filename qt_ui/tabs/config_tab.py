@@ -1527,7 +1527,7 @@ class ConfigTab(QWidget):
     def _deg_page(self) -> QWidget:
         try:
             from qt_ui.tabs.degradations import DegradationsTab
-            self.deg_tab = DegradationsTab(self.settings)
+            self.deg_tab = DegradationsTab(self.settings, engine=self._engine)
             scale = self.fields["scale"]
             self.deg_tab.scale.setText(scale.currentText())
             scale.currentTextChanged.connect(self.deg_tab.scale.setText)

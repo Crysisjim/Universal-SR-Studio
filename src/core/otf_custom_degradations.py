@@ -175,11 +175,12 @@ def apply_interlace_flicker(tensor: torch.Tensor, strength: float) -> torch.Tens
     return (tensor * flicker).clamp(0.0, 1.0)
 
 
-def apply_interlace_blend(tensor: torch.Tensor, strength: float) -> torch.Tensor:
+def apply_interlace_blend(tensor: torch.Tensor, strength: float, shift=None) -> torch.Tensor:
     """Field blending: ghosting / motion blur between two interlaced fields.
     Simulates frame blending from deinterlacing or slow shutter on interlaced source.
     """
-    shift = random.choice([1, 2, 3])
+    if shift is None:
+        shift = random.choice([1, 2, 3])
     shifted = torch.roll(tensor, shift, dims=2)
     return (tensor * (1.0 - strength * 0.4) + shifted * strength * 0.4).clamp(0.0, 1.0)
 
@@ -491,8 +492,17 @@ def apply_quantize_depth(tensor: torch.Tensor, bits: int) -> torch.Tensor:
 
 def custom_degrade(lq_tensor: torch.Tensor, opt: dict) -> torch.Tensor:
     """Apply all active custom degradations to LQ tensor based on opt config."""
-    def _p(key):
-        return float(opt.get(key, 0.0))
+    fixed = opt.get("otf_custom_fixed", False)
+
+    def _enabled(key, default=0.0):
+        probability = float(opt.get(key, default))
+        return (fixed and probability >= 1) or (probability > 0 and random.random() < probability)
+
+    def _uniform(lo, hi):
+        return lo if fixed and lo == hi else random.uniform(lo, hi)
+
+    def _randint(lo, hi):
+        return lo if fixed and lo == hi else random.randint(lo, hi)
 
     def _rng(key, default):
         v = opt.get(key, default)
@@ -501,187 +511,187 @@ def custom_degrade(lq_tensor: torch.Tensor, opt: dict) -> torch.Tensor:
         return float(default[0]), float(default[1])
 
     # ── Custom 1 ──────────────────────────────────────────────────────────────
-    if _p("posterize_prob") > 0 and random.random() < _p("posterize_prob"):
+    if _enabled("posterize_prob"):
         lo, hi = _rng("posterize_bits_range", [3, 6])
-        lq_tensor = apply_posterize(lq_tensor, random.randint(int(lo), int(hi)))
+        lq_tensor = apply_posterize(lq_tensor, _randint(int(lo), int(hi)))
 
-    if _p("banding_prob") > 0 and random.random() < _p("banding_prob"):
+    if _enabled("banding_prob"):
         lo, hi = _rng("banding_levels_range", [16, 64])
-        lq_tensor = apply_banding(lq_tensor, random.randint(int(lo), int(hi)))
+        lq_tensor = apply_banding(lq_tensor, _randint(int(lo), int(hi)))
 
-    if _p("smooth_banding_prob") > 0 and random.random() < _p("smooth_banding_prob"):
+    if _enabled("smooth_banding_prob"):
         lo, hi = _rng("smooth_banding_levels_range", [48, 128])
         lin_p = float(opt.get("smooth_banding_dark_prob", 0.5))
-        linear = random.random() < lin_p
-        lv = random.randint(int(lo), int(hi))
+        linear = lin_p >= 1 if fixed else random.random() < lin_p
+        lv = _randint(int(lo), int(hi))
         # linear-light levels must be ~6x higher for comparable mid-tone steps
         lq_tensor = apply_smooth_banding(lq_tensor, lv * 6 if linear else lv, linear)
 
-    if _p("chroma_prob") > 0 and random.random() < _p("chroma_prob"):
+    if _enabled("chroma_prob"):
         lq_tensor = apply_chroma_subsampling(lq_tensor)
 
-    if _p("ca_prob") > 0 and random.random() < _p("ca_prob"):
+    if _enabled("ca_prob"):
         lo, hi = _rng("ca_shift_range", [1, 5])
-        lq_tensor = apply_chromatic_aberration(lq_tensor, random.randint(int(lo), int(hi)))
+        lq_tensor = apply_chromatic_aberration(lq_tensor, _randint(int(lo), int(hi)))
 
-    if _p("halation_prob") > 0 and random.random() < _p("halation_prob"):
+    if _enabled("halation_prob"):
         lo, hi = _rng("halation_strength_range", [0.05, 0.3])
-        lq_tensor = apply_halation(lq_tensor, random.uniform(lo, hi))
+        lq_tensor = apply_halation(lq_tensor, _uniform(lo, hi))
 
-    if _p("salt_pepper_prob") > 0 and random.random() < _p("salt_pepper_prob"):
+    if _enabled("salt_pepper_prob"):
         lo, hi = _rng("salt_pepper_amount_range", [0.001, 0.05])
-        lq_tensor = apply_salt_pepper(lq_tensor, random.uniform(lo, hi))
+        lq_tensor = apply_salt_pepper(lq_tensor, _uniform(lo, hi))
 
-    if _p("vhs_prob") > 0 and random.random() < _p("vhs_prob"):
+    if _enabled("vhs_prob"):
         lo, hi = _rng("vhs_strength_range", [0.1, 0.5])
-        lq_tensor = apply_vhs(lq_tensor, random.uniform(lo, hi))
+        lq_tensor = apply_vhs(lq_tensor, _uniform(lo, hi))
 
     # ── Custom 2 ──────────────────────────────────────────────────────────────
-    if _p("aliasing_prob") > 0 and random.random() < _p("aliasing_prob"):
+    if _enabled("aliasing_prob"):
         lo, hi = _rng("aliasing_scale_range", [0.5, 0.85])
-        lq_tensor = apply_aliasing(lq_tensor, random.uniform(lo, hi))
+        lq_tensor = apply_aliasing(lq_tensor, _uniform(lo, hi))
 
-    if _p("interlace_weave_prob") > 0 and random.random() < _p("interlace_weave_prob"):
+    if _enabled("interlace_weave_prob"):
         lo, hi = _rng("interlace_weave_strength_range", [0.5, 1.0])
-        lq_tensor = apply_interlace_weave(lq_tensor, random.uniform(lo, hi))
+        lq_tensor = apply_interlace_weave(lq_tensor, _uniform(lo, hi))
 
-    if _p("interlace_flicker_prob") > 0 and random.random() < _p("interlace_flicker_prob"):
+    if _enabled("interlace_flicker_prob"):
         lo, hi = _rng("interlace_flicker_strength_range", [0.1, 0.4])
-        lq_tensor = apply_interlace_flicker(lq_tensor, random.uniform(lo, hi))
+        lq_tensor = apply_interlace_flicker(lq_tensor, _uniform(lo, hi))
 
-    if _p("interlace_blend_prob") > 0 and random.random() < _p("interlace_blend_prob"):
+    if _enabled("interlace_blend_prob"):
         lo, hi = _rng("interlace_blend_strength_range", [0.3, 1.0])
-        lq_tensor = apply_interlace_blend(lq_tensor, random.uniform(lo, hi))
+        lq_tensor = apply_interlace_blend(lq_tensor, _uniform(lo, hi), shift=1 if fixed else None)
 
-    if _p("film_grain_prob") > 0 and random.random() < _p("film_grain_prob"):
+    if _enabled("film_grain_prob"):
         lo, hi = _rng("film_grain_strength_range", [0.03, 0.12])
         gs_lo, gs_hi = _rng("film_grain_size_range", [1, 2])
-        lq_tensor = apply_film_grain(lq_tensor, random.uniform(lo, hi),
-                                     random.randint(int(gs_lo), max(int(gs_lo), int(gs_hi))))
+        lq_tensor = apply_film_grain(lq_tensor, _uniform(lo, hi),
+                                     _randint(int(gs_lo), max(int(gs_lo), int(gs_hi))))
 
-    if _p("oversharp_prob") > 0 and random.random() < _p("oversharp_prob"):
+    if _enabled("oversharp_prob"):
         lo, hi = _rng("oversharp_strength_range", [0.5, 2.0])
-        lq_tensor = apply_oversharpening(lq_tensor, random.uniform(lo, hi))
+        lq_tensor = apply_oversharpening(lq_tensor, _uniform(lo, hi))
 
-    if _p("scanlines_prob") > 0 and random.random() < _p("scanlines_prob"):
+    if _enabled("scanlines_prob"):
         sp_lo, sp_hi = _rng("scanlines_spacing_range", [2, 4])
         st_lo, st_hi = _rng("scanlines_strength_range", [0.2, 0.5])
         lq_tensor = apply_scanlines(lq_tensor,
-                                    random.randint(int(sp_lo), max(int(sp_lo), int(sp_hi))),
-                                    random.uniform(st_lo, st_hi))
+                                    _randint(int(sp_lo), max(int(sp_lo), int(sp_hi))),
+                                    _uniform(st_lo, st_hi))
 
     # ── Custom 3 ──────────────────────────────────────────────────────────────
-    if _p("screentone_prob") > 0 and random.random() < _p("screentone_prob"):
+    if _enabled("screentone_prob"):
         lo, hi = _rng("screentone_dot_size", [7, 15])
         lo_a, hi_a = _rng("screentone_angle", [0, 90])
         dtp = opt.get("screentone_dot_type", "circle")
         csp = opt.get("screentone_color_space", "rgb")
-        lq_tensor = apply_screentone_t(lq_tensor, random.randint(int(lo), int(hi)),
-                                       random.uniform(lo_a, hi_a), dtp, csp)
+        lq_tensor = apply_screentone_t(lq_tensor, _randint(int(lo), int(hi)),
+                                       _uniform(lo_a, hi_a), dtp, csp)
 
-    if _p("pixelate_prob") > 0 and random.random() < _p("pixelate_prob"):
+    if _enabled("pixelate_prob"):
         lo, hi = _rng("pixelate_size", [2, 16])
-        lq_tensor = apply_pixelate_t(lq_tensor, random.randint(int(lo), int(hi)))
+        lq_tensor = apply_pixelate_t(lq_tensor, _randint(int(lo), int(hi)))
 
-    if _p("sin_prob") > 0 and random.random() < _p("sin_prob"):
+    if _enabled("sin_prob"):
         lo_s, hi_s = _rng("sin_shape", [100, 600])
         lo_a, hi_a = _rng("sin_alpha", [0.1, 0.4])
         lo_b, hi_b = _rng("sin_bias", [0.8, 1.2])
         orient = opt.get("sin_orientation", "aléatoire")
         vert = orient == "vertical" or (orient in ("aléatoire", "random") and random.random() > 0.5)
         lq_tensor = apply_sinusoidal_t(lq_tensor,
-                                       random.uniform(lo_s, hi_s),
-                                       random.uniform(lo_a, hi_a),
-                                       random.uniform(lo_b, hi_b) * 3.14159,
+                                       _uniform(lo_s, hi_s),
+                                       _uniform(lo_a, hi_a),
+                                       _uniform(lo_b, hi_b) * 3.14159,
                                        vert)
 
-    if _p("dithering_prob") > 0 and random.random() < _p("dithering_prob"):
+    if _enabled("dithering_prob"):
         lo, hi = _rng("dithering_color_ch", [2, 8])
         dtype = opt.get("dithering_type", "floyd_steinberg")
-        lq_tensor = apply_dithering_t(lq_tensor, random.randint(int(lo), int(hi)), dtype)
+        lq_tensor = apply_dithering_t(lq_tensor, _randint(int(lo), int(hi)), dtype)
 
-    if _p("subsampling_prob") > 0 and random.random() < _p("subsampling_prob"):
+    if _enabled("subsampling_prob"):
         fmt = opt.get("subsampling_format", "4:2:0")
         yuv = opt.get("subsampling_yuv", "601")
         lq_tensor = apply_subsampling_t(lq_tensor, fmt, yuv)
 
-    if _p("dct_block_prob") > 0 and random.random() < _p("dct_block_prob"):
+    if _enabled("dct_block_prob"):
         lo_q, hi_q = _rng("dct_block_quality_range", [20, 80])
         lo_bs, hi_bs = _rng("dct_block_size_range", [4, 4])
         lo_cs, hi_cs = _rng("dct_block_chroma_scale_range", [1.5, 2.5])
         yuv_d = opt.get("dct_block_yuv", "601")
         lq_tensor = apply_dct_block_degrade_t(
             lq_tensor,
-            block_size=random.randint(int(lo_bs), max(int(lo_bs), int(hi_bs))),
-            quality=random.uniform(lo_q, hi_q),
-            chroma_scale=random.uniform(lo_cs, hi_cs),
+            block_size=_randint(int(lo_bs), max(int(lo_bs), int(hi_bs))),
+            quality=_uniform(lo_q, hi_q),
+            chroma_scale=_uniform(lo_cs, hi_cs),
             yuv_matrix=yuv_d)
 
     # ── Custom 4 ──────────────────────────────────────────────────────────────
-    if _p("color_level_prob") > 0 and random.random() < _p("color_level_prob"):
+    if _enabled("color_level_prob"):
         lo_h, hi_h = _rng("color_level_high", [220, 255])
         lo_l, hi_l = _rng("color_level_low", [0, 35])
         lo_g, hi_g = _rng("color_level_gamma", [0.7, 1.5])
         lq_tensor = apply_color_levels_t(lq_tensor,
-                                         random.uniform(lo_h, hi_h),
-                                         random.uniform(lo_l, hi_l),
-                                         random.uniform(lo_g, hi_g))
+                                         _uniform(lo_h, hi_h),
+                                         _uniform(lo_l, hi_l),
+                                         _uniform(lo_g, hi_g))
 
-    if _p("wtp_halo_prob") > 0 and random.random() < _p("wtp_halo_prob"):
+    if _enabled("wtp_halo_prob"):
         lo_s, hi_s = _rng("wtp_halo_strength", [0.1, 0.5])
         lo_r, hi_r = _rng("wtp_halo_radius", [3, 12])
         lq_tensor = apply_wtp_halo_t(lq_tensor,
-                                     random.uniform(lo_s, hi_s),
-                                     int(random.uniform(lo_r, hi_r)))
+                                     _uniform(lo_s, hi_s),
+                                     int(_uniform(lo_r, hi_r)))
 
-    if _p("saturation_prob") > 0 and random.random() < _p("saturation_prob"):
+    if _enabled("saturation_prob"):
         lo, hi = _rng("saturation_range", [0.3, 1.8])
-        lq_tensor = apply_saturation_t(lq_tensor, random.uniform(lo, hi))
+        lq_tensor = apply_saturation_t(lq_tensor, _uniform(lo, hi))
 
-    if _p("shift_prob") > 0 and random.random() < _p("shift_prob"):
+    if _enabled("shift_prob"):
         lo, hi = _rng("shift_range", [1, 8])
         axis = opt.get("shift_axis", "aléatoire")
         if axis in ("aléatoire", "random"):
             axis = random.choice(["horizontal", "vertical", "both"])
-        lq_tensor = apply_pixel_shift_t(lq_tensor, random.randint(int(lo), int(hi)), axis)
+        lq_tensor = apply_pixel_shift_t(lq_tensor, _randint(int(lo), int(hi)), axis)
 
     # ── NEW: DiscBlur / Vignette / QuantizeDepth ──────────────────────────────
-    if _p("disc_blur_prob") > 0 and random.random() < _p("disc_blur_prob"):
+    if _enabled("disc_blur_prob"):
         lo, hi = _rng("disc_blur_radius_range", [2.0, 8.0])
-        lq_tensor = apply_disc_blur(lq_tensor, random.uniform(lo, hi))
+        lq_tensor = apply_disc_blur(lq_tensor, _uniform(lo, hi))
 
-    if _p("vignette_prob") > 0 and random.random() < _p("vignette_prob"):
+    if _enabled("vignette_prob"):
         lo_s, hi_s = _rng("vignette_strength_range", [0.2, 0.6])
         lo_r, hi_r = _rng("vignette_radius_range", [0.45, 0.75])
         lq_tensor = apply_vignette(lq_tensor,
-                                   random.uniform(lo_s, hi_s),
-                                   random.uniform(lo_r, hi_r))
+                                   _uniform(lo_s, hi_s),
+                                   _uniform(lo_r, hi_r))
 
-    if _p("quantize_depth_prob") > 0 and random.random() < _p("quantize_depth_prob"):
+    if _enabled("quantize_depth_prob"):
         lo, hi = _rng("quantize_depth_bits_range", [4, 7])
-        lq_tensor = apply_quantize_depth(lq_tensor, random.randint(int(lo), int(hi)))
+        lq_tensor = apply_quantize_depth(lq_tensor, _randint(int(lo), int(hi)))
 
     # ── Coupled clusters (fire-together groups, sr_degrade concept) ───────────
-    if _p("coupled_optical_prob") > 0 and random.random() < _p("coupled_optical_prob"):
+    if _enabled("coupled_optical_prob"):
         # Cheap-lens cluster: disc_blur + vignette + CA all fire together
         lo_r, hi_r = _rng("disc_blur_radius_range", [2.0, 8.0])
-        lq_tensor = apply_disc_blur(lq_tensor, random.uniform(lo_r, hi_r))
+        lq_tensor = apply_disc_blur(lq_tensor, _uniform(lo_r, hi_r))
         lo_s, hi_s = _rng("vignette_strength_range", [0.2, 0.6])
         lo_rv, hi_rv = _rng("vignette_radius_range", [0.45, 0.75])
-        lq_tensor = apply_vignette(lq_tensor, random.uniform(lo_s, hi_s), random.uniform(lo_rv, hi_rv))
+        lq_tensor = apply_vignette(lq_tensor, _uniform(lo_s, hi_s), _uniform(lo_rv, hi_rv))
         lo_ca, hi_ca = _rng("ca_shift_range", [1, 5])
-        lq_tensor = apply_chromatic_aberration(lq_tensor, random.randint(int(lo_ca), int(hi_ca)))
+        lq_tensor = apply_chromatic_aberration(lq_tensor, _randint(int(lo_ca), int(hi_ca)))
 
-    if _p("coupled_vintage_prob") > 0 and random.random() < _p("coupled_vintage_prob"):
+    if _enabled("coupled_vintage_prob"):
         # Vintage cluster: VHS + banding + film_grain fire together
         lo_v, hi_v = _rng("vhs_strength_range", [0.1, 0.5])
-        lq_tensor = apply_vhs(lq_tensor, random.uniform(lo_v, hi_v))
+        lq_tensor = apply_vhs(lq_tensor, _uniform(lo_v, hi_v))
         lo_b, hi_b = _rng("banding_levels_range", [16, 64])
-        lq_tensor = apply_banding(lq_tensor, random.randint(int(lo_b), int(hi_b)))
+        lq_tensor = apply_banding(lq_tensor, _randint(int(lo_b), int(hi_b)))
         lo_fg, hi_fg = _rng("film_grain_strength_range", [0.03, 0.12])
         gs_lo, gs_hi = _rng("film_grain_size_range", [1, 2])
-        lq_tensor = apply_film_grain(lq_tensor, random.uniform(lo_fg, hi_fg),
-                                     random.randint(int(gs_lo), max(int(gs_lo), int(gs_hi))))
+        lq_tensor = apply_film_grain(lq_tensor, _uniform(lo_fg, hi_fg),
+                                     _randint(int(gs_lo), max(int(gs_lo), int(gs_hi))))
 
     return lq_tensor
 '''
@@ -709,6 +719,7 @@ NEOSR_HOOK_CODE = '''
 '''
 
 _ALL_CUSTOM_KEYS = [
+    "otf_custom_fixed",
     # Custom 1
     "posterize_prob", "posterize_bits_range",
     "banding_prob", "banding_levels_range",

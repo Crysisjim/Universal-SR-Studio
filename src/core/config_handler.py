@@ -5,6 +5,8 @@ import sys
 import ast
 
 from src.core.translations import script_tr as tr
+from src.core.otf_fixed import fixed_otf_options
+from src.core.otf_custom_degradations import _ALL_CUSTOM_KEYS
 
 try:
     import tomllib
@@ -1055,6 +1057,7 @@ class ConfigHandler:
             bs = safe_num("batch_size", 4, int)
             _ds_mode = data.get("dataset_mode", "paired")
             is_otf = _ds_mode in ("otf", "realesrgandataset", "bicubic")
+            fixed_otf = is_otf and data.get("otf_mode") == "fixed"
             is_sequence = _ds_mode == "sequence"
 
             config = {
@@ -1885,6 +1888,14 @@ class ConfigHandler:
                 if _ok and _l["criterion"] not in _ok:
                     _l["criterion"] = _ok[0]
 
+            if fixed_otf:
+                model, kernels, custom = fixed_otf_options(data, redux=True)
+                for key in _ALL_CUSTOM_KEYS:
+                    config.pop(key, None)
+                config.update(model)
+                config.update(custom)
+                config["datasets"]["train"].update(kernels)
+
             if _return_cfg:
                 return config
 
@@ -1892,7 +1903,7 @@ class ConfigHandler:
             # into engine keys by a second pass, and only the keys that differ from the
             # PSNR profile are kept (deg_phase2, USS-only, read by runner.py).
             _p2 = data.get("deg_phase2_data")
-            if is_otf and isinstance(_p2, dict) and _p2:
+            if is_otf and not fixed_otf and isinstance(_p2, dict) and _p2:
                 _d2 = dict(data)
                 _d2.update(_p2)
                 _d2.pop("deg_phase2_data", None)
@@ -2362,6 +2373,15 @@ class ConfigHandler:
 
         if not config["path"]["resume_state"]: del config["path"]["resume_state"]
         if not config["path"]["pretrain_network_g"]: del config["path"]["pretrain_network_g"]
+
+        if model_type == "otf" and data.get("otf_mode") == "fixed":
+            model, kernels, custom = fixed_otf_options(data, redux=False)
+            degradations = config["degradations"]
+            for key in _ALL_CUSTOM_KEYS:
+                degradations.pop(key, None)
+            degradations.update(model)
+            degradations.update(kernels)
+            degradations.update(custom)
 
         if _return_cfg:
             return config

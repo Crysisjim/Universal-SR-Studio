@@ -14,12 +14,13 @@ import os
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QLabel, QLineEdit, QComboBox,
     QPushButton, QCheckBox, QSlider, QTabWidget, QScrollArea, QFrame, QFileDialog,
-    QMessageBox, QSizePolicy, QDialog, QGraphicsView, QGraphicsScene,
+    QMessageBox, QSizePolicy, QDialog, QGraphicsView, QGraphicsScene, QStackedWidget,
 )
 from PySide6.QtGui import QPixmap, QImage, QPainter
 from PySide6.QtCore import Qt, QThread, Signal, QEvent
 
 from qt_ui.i18n import tr
+from src.core.otf_fixed import CUSTOM_CHOICES, CUSTOM_VALUES, KERNEL_TYPES, RESIZE_MODES, STAGE_VALUES
 
 
 class _ZoomView(QGraphicsView):
@@ -442,7 +443,7 @@ class _BatchWorker(QThread):
 class DegradationsTab(QWidget):
     jpeg_ranges_changed = Signal()
 
-    def __init__(self, settings, parent=None):
+    def __init__(self, settings, parent=None, *, engine=None):
         super().__init__(parent)
         self.settings = settings
         self._getters: dict[str, callable] = {}
@@ -457,15 +458,54 @@ class DegradationsTab(QWidget):
         # the active profile; the other one is kept as a snapshot.
         self._profiles = [None, None]
         self._active = 0
+        self._engine = engine or (lambda: self.settings.get("engine", "TraiNNer-Redux"))
 
         root = QVBoxLayout(self); root.setContentsMargins(8, 8, 8, 8); root.setSpacing(8)
-        root.addLayout(self._preset_row())
-        root.addLayout(self._phase_row())
+        mode_row = QHBoxLayout()
+        mode_row.addWidget(QLabel(tr("Mode OTF", "OTF mode")))
+        self.mode = QComboBox()
+        self.mode.addItem(tr("Aléatoire (OTF classique)", "Random (classic OTF)"), "random")
+        self.mode.addItem(tr("Fixe", "Fixed"), "fixed")
+        self.mode.setObjectName("otfMode")
+        mode_row.addWidget(self.mode)
+        mode_row.addStretch(1)
+        root.addLayout(mode_row)
+        self._getters["otf_mode"] = self.mode.currentData
+        self._setters["otf_mode"] = lambda mode: self.mode.setCurrentIndex(int(mode == "fixed"))
 
+        self._random_controls = QWidget()
+        random_layout = QVBoxLayout(self._random_controls)
+        random_layout.setContentsMargins(0, 0, 0, 0)
+        random_layout.addLayout(self._preset_row())
+        random_layout.addLayout(self._phase_row())
+        root.addWidget(self._random_controls)
+        self._fixed_info = QLabel(tr(
+            "Les moteurs tirent encore les facteurs intermédiaires entre la valeur saisie et 1, "
+            "la coupure du sinc et l’ordre du JPEG 2. NeoSR tire aussi les tailles de noyau "
+            "et les interpolations, et impose deux JPEG (qualité 99 si décoché). "
+            "Les effets custom nécessitent le hook Studio de Redux. "
+            "Le redimensionnement final suit l’échelle d’entraînement.",
+            "The engines still sample intermediate factors between the entered value and 1, "
+            "the sinc cutoff, and JPEG 2 order. NeoSR also samples kernel sizes and interpolation "
+            "and always applies both JPEG passes (quality 99 when unchecked). "
+            "Custom effects require Studio's Redux hook. "
+            "The final resize follows the training scale."))
+        self._fixed_info.setWordWrap(True)
+        root.addWidget(self._fixed_info)
+
+        self._tab_stack = QStackedWidget()
         self.tabs = QTabWidget(); self.tabs.setObjectName("degtabs")
         for title, cols in _TABS:
             self.tabs.addTab(self._build_tab(cols), title)
-        root.addWidget(self.tabs, 2)
+        self._tab_stack.addWidget(self.tabs)
+        self.fixed_tabs = QTabWidget(); self.fixed_tabs.setObjectName("degtabs")
+        self._build_fixed_tabs()
+        self._tab_stack.addWidget(self.fixed_tabs)
+        root.addWidget(self._tab_stack, 2)
+        self._fixed_defaults = {key: getter() for key, getter in self._getters.items()
+                                if key.startswith("fixed_")}
+        self.mode.currentIndexChanged.connect(self._on_mode_change)
+        self._on_mode_change(0)
 
         root.addWidget(self._preview_panel(), 3)
 
@@ -481,6 +521,79 @@ class DegradationsTab(QWidget):
         if ev.type() == QEvent.Wheel and isinstance(obj, (QSlider, QComboBox)):
             return True  # eat the wheel event
         return super().eventFilter(obj, ev)
+
+    def _on_mode_change(self, index):
+        if index == 1 and self._active == 1:
+            self.phase_combo.setCurrentIndex(0)
+        self._tab_stack.setCurrentIndex(index)
+        self._random_controls.setVisible(index == 0)
+        self._fixed_info.setVisible(index == 1)
+
+    def _build_fixed_tabs(self):
+        def gate(label, key):
+            return ("b", label, "fixed_" + key, False)
+
+        def value(label, key):
+            return ("v", label, "fixed_" + key, STAGE_VALUES[key])
+
+        def choice(label, key, choices, default):
+            return ("c", label, "fixed_" + key, choices, default)
+
+        for number, suffix, blur in ((1, "", "blur_prob"), (2, "2", "second_blur_prob")):
+            left = [
+                gate(tr("Flou", "Blur"), blur),
+                value(tr("Sigma", "Sigma"), "blur_sigma" + suffix),
+                choice(tr("Type de noyau", "Kernel type"), "kernel_type" + suffix, KERNEL_TYPES, "iso"),
+                value(tr("Taille impaire du noyau (Redux)", "Odd kernel size (Redux)"), "blur_kernel_size" + suffix),
+                gate(tr("Redimensionnement intermédiaire", "Intermediate resize"), "resize_prob" + suffix),
+                value(tr("Facteur limite", "Factor bound"), "resize_range" + suffix),
+                choice(tr("Interpolation (Redux)", "Interpolation (Redux)"), "resize_mode" + suffix,
+                       RESIZE_MODES, "bicubic"),
+            ]
+            right = [
+                gate(tr("Bruit", "Noise"), "noise_on" + suffix),
+                choice(tr("Type de bruit", "Noise type"), "noise_type" + suffix, ("gaussian", "poisson"), "gaussian"),
+                value(tr("Intensité du bruit", "Noise strength"), "noise_strength" + suffix),
+                gate(tr("Bruit monochrome", "Grayscale noise"), "gray_noise_prob" + suffix),
+                gate(tr("Compression JPEG", "JPEG compression"), "jpeg_prob" + suffix),
+                value(tr("Qualité JPEG (1–99)", "JPEG quality (1–99)"), "jpeg_range" + suffix),
+            ]
+            self.fixed_tabs.addTab(self._build_tab({"left": left, "right": right}),
+                                   tr(f"Étape {number}", f"Stage {number}"))
+        self.fixed_tabs.addTab(self._build_tab({
+            "left": [
+                choice(tr("Interpolation finale (Redux)", "Final interpolation (Redux)"),
+                       "resize_mode3", RESIZE_MODES, "bicubic"),
+                gate(tr("Filtre sinc final", "Final sinc filter"), "final_sinc_prob"),
+                value(tr("Taille impaire du sinc (Redux)", "Odd sinc size (Redux)"), "final_kernel_range"),
+            ],
+            "right": [
+                ("h", tr("Avancé (Redux)", "Advanced (Redux)")),
+                gate(tr("Épaississement des lignes", "ThickLines"), "thicklines_prob"),
+                gate(tr("Netteté LQ (USM)", "LQ sharpening (USM)"), "lq_usm"),
+                value(tr("Rayon USM", "USM radius"), "lq_usm_radius_range"),
+            ],
+        }), tr("Final", "Final"))
+
+        for title, columns in _TABS[2:]:
+            fixed_columns = {}
+            for side, specs in columns.items():
+                fixed_specs = fixed_columns[side] = []
+                for spec in specs:
+                    kind, label, *args = spec
+                    if kind == "h":
+                        if "Redux" not in label:
+                            fixed_specs.append(spec)
+                    elif kind == "s" and args[0] != "thicklines_prob":
+                        if args[0] == "smooth_banding_dark_prob":
+                            label = tr("Traitement linéaire des tons sombres", "Linear dark-tone processing")
+                        fixed_specs.append(gate(label.removesuffix(" Prob"), args[0]))
+                    elif kind == "r" and args[0] in CUSTOM_VALUES:
+                        fixed_specs.append(("v", label, "fixed_" + args[0], CUSTOM_VALUES[args[0]]))
+                    elif kind == "c":
+                        options = CUSTOM_CHOICES[args[0]]
+                        fixed_specs.append(choice(label, args[0], options, options[0]))
+            self.fixed_tabs.addTab(self._build_tab(fixed_columns), title)
 
     # ── preset / severity row ─────────────────────────────────────────────────
     def _preset_row(self) -> QHBoxLayout:
@@ -549,10 +662,14 @@ class DegradationsTab(QWidget):
         return row
 
     def _snapshot(self) -> dict:
-        return {"v": self._collect(), "c": {k: c.isChecked() for k, c in self._checks.items()}}
+        return {"v": {k: v for k, v in self._collect().items()
+                      if k != "otf_mode" and not k.startswith("fixed_")},
+                "c": {k: c.isChecked() for k, c in self._checks.items() if not k.startswith("fixed_")}}
 
     def _restore(self, snap: dict):
         for k, v in snap.get("v", {}).items():
+            if k == "otf_mode" or k.startswith("fixed_"):
+                continue
             setter = self._setters.get(k)
             if setter is not None:
                 try:
@@ -560,7 +677,7 @@ class DegradationsTab(QWidget):
                 except Exception:
                     pass
         for k, on in snap.get("c", {}).items():
-            if k in self._checks:
+            if k in self._checks and not k.startswith("fixed_"):
                 self._checks[k].setChecked(bool(on))
 
     def _on_phase2_toggled(self, on):
@@ -607,7 +724,7 @@ class DegradationsTab(QWidget):
         if self._active == 1:
             self.phase_combo.setCurrentIndex(0)
         snap0 = self._snapshot()
-        self.apply_degradations(flat2)
+        self.apply_degradations(flat2, profile_only=True)
         self._profiles[1] = self._snapshot()
         self._restore(snap0)
         self._profiles[0] = None
@@ -631,7 +748,7 @@ class DegradationsTab(QWidget):
 
     def collect_phase2(self):
         """GAN-profile values (UI keys), or None when no separate GAN profile is set."""
-        if not self.chk_phase2.isChecked():
+        if self.mode.currentData() == "fixed" or not self.chk_phase2.isChecked():
             return None
         snap = self._snapshot() if self._active == 1 else self._profiles[1]
         return dict(snap["v"]) if snap else None
@@ -666,6 +783,8 @@ class DegradationsTab(QWidget):
                 v.addLayout(self._combo_ctl(*spec[1:]))
             elif kind == "b":
                 v.addLayout(self._bool_ctl(*spec[1:]))
+            elif kind == "v":
+                v.addLayout(self._entry_ctl(*spec[1:], with_check=False))
         v.addStretch(1)
         s = QScrollArea(); s.setWidgetResizable(True); s.setFrameShape(QFrame.NoFrame); s.setWidget(inner)
         return s
@@ -726,9 +845,9 @@ class DegradationsTab(QWidget):
         self._setters[key] = _set_range
         return row
 
-    def _entry_ctl(self, label, key, default):
+    def _entry_ctl(self, label, key, default, with_check=True):
         row = QHBoxLayout(); row.setSpacing(6)
-        row.addWidget(self._chk(label, key)); row.addStretch(1)
+        row.addWidget(self._chk(label, key) if with_check else QLabel(label)); row.addStretch(1)
         e = QLineEdit(str(default)); e.setFixedWidth(110); row.addWidget(e)
         self._getters[key] = lambda e=e: e.text()
         self._setters[key] = lambda v, e=e: e.setText(str(v))
@@ -763,10 +882,16 @@ class DegradationsTab(QWidget):
         self._bool_keys = getattr(self, "_bool_keys", set()); self._bool_keys.add(key)
         return row
 
-    def apply_degradations(self, flat: dict):
+    def apply_degradations(self, flat: dict, *, profile_only=False):
         """Restore every degradation control from a loaded config (called by Config load).
         A degradation's enable checkbox follows its *_prob being > 0."""
         for key, setter in self._setters.items():
+            if key == "otf_mode":
+                continue
+            if key.startswith("fixed_"):
+                if not profile_only:
+                    setter(flat.get(key, self._fixed_defaults[key]))
+                continue
             if key in flat and flat[key] is not None and str(flat[key]) != "":
                 try:
                     setter(flat[key])
@@ -774,6 +899,8 @@ class DegradationsTab(QWidget):
                     pass
         _bool_keys = getattr(self, "_bool_keys", set())
         for key, chk in self._checks.items():
+            if key.startswith("fixed_"):
+                continue
             if key in _bool_keys:
                 # on/off control: the checkbox is the value itself, not a prob gate
                 if key in flat:
@@ -786,6 +913,8 @@ class DegradationsTab(QWidget):
                 chk.setChecked(float(prob) > 0)
             except (TypeError, ValueError):
                 pass
+        if not profile_only:
+            self._setters["otf_mode"](flat.get("otf_mode", "random"))
 
     @staticmethod
     def _fmt(v, step):
@@ -893,11 +1022,17 @@ class DegradationsTab(QWidget):
         cfg = {}
         for k, getter in self._getters.items():
             val = getter()
+            if k.startswith("fixed_"):
+                cfg[k] = val
+                continue
             try:
                 cfg[k] = float(val)
             except (ValueError, TypeError):
                 cfg[k] = val
         return cfg
+
+    def _preview_settings(self) -> dict:
+        return dict(self._collect(), engine=self._engine())
 
     def _refresh(self):
         src = self.src.text().strip()
@@ -915,7 +1050,7 @@ class DegradationsTab(QWidget):
             return
         scale = int(self.scale.text())
         self.log_lbl.setText(tr("⏳ Génération…", "⏳ Generating…"))
-        self.worker = _PreviewWorker(src, self._collect(), scale)
+        self.worker = _PreviewWorker(src, self._preview_settings(), scale)
         self.worker.done.connect(self._show)
         self.worker.fail.connect(lambda e: self.log_lbl.setText(f"❌ {e}"))
         self.worker.start()
@@ -931,6 +1066,7 @@ class DegradationsTab(QWidget):
         self.hq_res.setText(f"{hq.size[0]}×{hq.size[1]}")
         self.lq_res.setText(f"{lq.size[0]}×{lq.size[1]}")
         self.log_lbl.setText(log[:200])
+        self.log_lbl.setToolTip(log)
         self.worker = None
 
     def _zoom(self):
@@ -961,7 +1097,7 @@ class DegradationsTab(QWidget):
         except ValueError:
             variants = 1
         self.log_lbl.setText(tr("⏳ Génération batch GT Val…", "⏳ GT Val batch generation…"))
-        self.worker = _BatchWorker(folder, self._collect(), scale, variants)
+        self.worker = _BatchWorker(folder, self._preview_settings(), scale, variants)
         self.worker.progress.connect(lambda s: self.log_lbl.setText(s))
         self.worker.done.connect(self._batch_done)
         self.worker.start()
@@ -978,5 +1114,7 @@ class DegradationsTab(QWidget):
     def collect_degradations(self) -> dict:
         """PSNR-profile values (the only profile when no separate GAN profile is set)."""
         if self._active == 1 and self._profiles[0] is not None:
-            return dict(self._profiles[0]["v"])
+            data = self._collect()
+            data.update(self._profiles[0]["v"])
+            return data
         return self._collect()
