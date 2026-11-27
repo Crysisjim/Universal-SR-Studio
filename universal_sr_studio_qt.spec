@@ -63,6 +63,13 @@ if os.path.isdir(_VW):
 # Scripts/*.exe launchers would even point at the dev's python. The app only runs
 # "python -m pip / -m virtualenv", and .pyc files are rebuilt on the user's machine.
 if os.path.isdir(_BUNDLED_PY):
+    # v2.6.1: Triton (traiNNer-redux master) needs the CPython headers + import libs.
+    # The installer adds include/ + libs/ to the portable python; bundling them saves
+    # users the NuGet download (engine_installer._ensure_python_dev_files).
+    if not (os.path.isfile(os.path.join(_BUNDLED_PY, 'include', 'Python.h'))
+            and os.path.isfile(os.path.join(_BUNDLED_PY, 'libs', 'python312.lib'))):
+        print('WARNING: bundled python has no include/ + libs/ (Triton headers): '
+              'users will download them from NuGet at install time.')
     for _root, _dirs, _files in os.walk(_BUNDLED_PY):
         _dirs[:] = [x for x in _dirs if x != '__pycache__'
                     and not (_root == _BUNDLED_PY and x == 'Scripts')]
