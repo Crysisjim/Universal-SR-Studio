@@ -1217,7 +1217,7 @@ class ConfigTab(QWidget):
             elif kind == "vgg":
                 specs = [(f"percep_vgg_{l}", l, "entry", dw, None) for l, dw in _VGG_LAYERS]
                 _add(self._gear(tr("Poids couches VGG  (0.0 = désactivée)", "VGG layer weights  (0.0 = disabled)"), specs,
-                                label="▾ Couches VGG", width=150))
+                                label=tr("▾ Couches VGG", "▾ VGG layers"), width=150))
             elif kind == "path":
                 k, ph = ex[1], ex[2]
                 flt = ex[3] if len(ex) > 3 else tr("PTH (*.pth);;Tous (*.*)", "PTH (*.pth);;All (*.*)")
@@ -2323,6 +2323,10 @@ class ConfigTab(QWidget):
         uniquement, ces cases n'ont donc aucun effet côté Redux."""
         for chk in getattr(self, "_metric_checks_neosr_only", []):
             chk.setEnabled(not is_redux)
+        # Match Colors (LQ->GT) only exists in NeoSR: traiNNer-redux has no such option.
+        mc = self.fields.get("match_lq_colors")
+        if mc is not None:
+            mc.setEnabled(not is_redux)
 
     def _apply_loss_engine(self, is_redux):
         """Grey out losses incompatible with the selected engine (NeoSR-only when
@@ -3453,7 +3457,7 @@ class ConfigTab(QWidget):
         start = dialog_paths.start_dir("options", settings=self.settings, engine=self._engine())
         default_path = os.path.join(start, (os.path.basename(name) or "experiment") + ext)
         flt = "Config Redux (*.yml *.yaml)" if is_redux else "Config NeoSR (*.toml)"
-        path, _ = QFileDialog.getSaveFileName(self, "Enregistrer la config", default_path, flt)
+        path, _ = QFileDialog.getSaveFileName(self, tr("Enregistrer la config", "Save the config"), default_path, flt)
         if not path:
             return None
         dialog_paths.remember("options", path, self.settings)

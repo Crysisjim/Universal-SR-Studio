@@ -55,7 +55,7 @@ TOOLTIPS = {
     "pixel_reduction": "Méthode de réduction de la Loss.\n- Mean : Moyenne des erreurs (Standard, Stable).\n- Sum : Somme des erreurs (Plus agressif, gradients plus forts).",
     "pixel_criterion": "Type de fonction de perte pixel.\n\n--- NeoSR ---\n* L1Loss : Erreur absolue. Donne des images légèrement floues mais stables.\n* MSELoss (L2) : Erreur quadratique. Encore plus lissé que L1. Peut créer des artefacts de saturation.\n* HuberLoss : Hybride L1/L2 (robuste aux outliers). Recommandé pour NeoSR.\n* chc : Clipped Huber + Cosine Similarity. Meilleure cohérence des couleurs. NeoSR uniquement.\n\n--- TraiNNer-Redux ---\n* charbonnierloss : L1 lissé autour de zéro. Recommandé Redux (défaut).\n* l1loss : Erreur absolue standard.\n* mseloss : Erreur quadratique standard.\n\n[Recommandation] NeoSR : HuberLoss ou chc. Redux : charbonnierloss.",
     "accumulate": "Accumulation de gradients : additionne N mini-batchs avant chaque mise à jour.\nBatch effectif = batch × Accumulate. Visez ≥ 32 (ex. batch 8 × 4).\nCoûte du temps, pas de VRAM : c'est le moyen d'atteindre un gros batch sur une petite carte.",
-    "match_lq_colors": "Correction colorimétrique.\nForce l'histograme du LQ à correspondre au GT avant l'entraînement.\nCorrige les sources aux couleurs délavées.",
+    "match_lq_colors": "Correction colorimétrique.\nForce l'histograme du LQ à correspondre au GT avant l'entraînement.\nCorrige les sources aux couleurs délavées.\n\n[!] NeoSR uniquement.",
     
     "optim_g": "Algorithme d'optimisation (Le cerveau de l'apprentissage).\n\n--- NeoSR ---\n* Adam / AdamW : Standard, robuste. lr=5e-4, betas=[0.9, 0.99].\n* NAdam : Adam + Nesterov momentum. Convergence plus rapide.\n* Adan : State-of-the-Art. 3 betas, lr=5e-4. Un peu plus lourd VRAM mais excellent.\n* AdamW_Win : Variante Winograd, mode 'win2'. Expérimental.\n* AdamW_SF / Adan_SF : Schedule-Free ! Pas besoin de scheduler.\n  [!] Mettre schedule_free=true OBLIGATOIREMENT.\n* SOAP_SF : Préconditionné (Gap-Aware). lr=1e-3 recommandé.\n\n--- TraiNNer-Redux ---\n* Adam / AdamW / NAdam / RAdam / SGD : Optimiseurs PyTorch standard.\n* Adadelta / Adagrad : Adaptatifs, taux d'apprentissage par paramètre. Rarement utilisés.\n\n[+] Plus haut le lr → convergence rapide mais instable.\n[-] Plus bas le lr → stable mais lent.",
     "scheduler": "Stratégie de réduction du Learning Rate.\n\n--- NeoSR ---\n* MultiStepLR : Baisse le LR par paliers (milestones). Classique.\n* CosineAnnealing : Descente en cosinus vers eta_min. Excellent pour le finetuning.\n* CosineAnnealingRestart : Cosinus + remontées périodiques.\n* CyclicLR / OneCycleLR : Oscillation entre bornes.\n[!] Inutile avec les optimiseurs _SF (Schedule-Free).\n\n--- TraiNNer-Redux ---\n* MultiStepLR / StepLR : Paliers fixes.\n* CosineAnnealingLR : Descente cosinus.\n* ExponentialLR : Décroissance exponentielle (gamma^epoch).\n* ReduceLROnPlateau : Baisse le LR quand la loss stagne.",
@@ -629,7 +629,7 @@ TOOLTIPS_EN = {
     "pixel_reduction": "Loss reduction method.\n- Mean: Average of errors (Standard, Stable).\n- Sum: Sum of errors (More aggressive, stronger gradients).",
     "pixel_criterion": "Pixel loss function type.\n\n--- NeoSR ---\n* L1Loss: Absolute error. Gives slightly blurry but stable images.\n* MSELoss (L2): Quadratic error. Even smoother than L1. Can create saturation artifacts.\n* HuberLoss: Hybrid L1/L2 (robust to outliers). Recommended for NeoSR.\n* chc: Clipped Huber + Cosine Similarity. Better color coherence. NeoSR only.\n\n--- TraiNNer-Redux ---\n* charbonnierloss: Smoothed L1 near zero. Recommended Redux (default).\n* l1loss: Standard absolute error.\n* mseloss: Standard quadratic error.\n\n[Recommendation] NeoSR: HuberLoss or chc. Redux: charbonnierloss.",
     "accumulate": "Gradient accumulation: sums N mini-batches before each update.\nEffective batch = batch × Accumulate. Aim for ≥ 32 (e.g. batch 8 × 4).\nCosts time, not VRAM: the way to reach a large batch on a small GPU.",
-    "match_lq_colors": "Color correction.\nForces the LQ histogram to match the GT before training.\nFixes sources with washed-out colors.",
+    "match_lq_colors": "Color correction.\nForces the LQ histogram to match the GT before training.\nFixes sources with washed-out colors.\n\n[!] NeoSR only.",
 
     "optim_g": "Optimization algorithm (The brain of learning).\n\n--- NeoSR ---\n* Adam / AdamW: Standard, robust. lr=5e-4, betas=[0.9, 0.99].\n* NAdam: Adam + Nesterov momentum. Faster convergence.\n* Adan: State-of-the-Art. 3 betas, lr=5e-4. Slightly heavier VRAM but excellent.\n* AdamW_Win: Winograd variant, mode 'win2'. Experimental.\n* AdamW_SF / Adan_SF: Schedule-Free! No scheduler needed.\n  [!] Set schedule_free=true MANDATORY.\n* SOAP_SF: Preconditioned (Gap-Aware). lr=1e-3 recommended.\n\n--- TraiNNer-Redux ---\n* Adam / AdamW / NAdam / RAdam / SGD: Standard PyTorch optimizers.\n* Adadelta / Adagrad: Adaptive, per-parameter learning rate. Rarely used.\n\n[+] Higher lr → fast convergence but unstable.\n[-] Lower lr → stable but slow.",
     "scheduler": "Learning Rate reduction strategy.\n\n--- NeoSR ---\n* MultiStepLR: Drops LR at milestones. Classic.\n* CosineAnnealing: Cosine descent to eta_min. Excellent for finetuning.\n* CosineAnnealingRestart: Cosine + periodic restarts.\n* CyclicLR / OneCycleLR: Oscillation between bounds.\n[!] Useless with _SF (Schedule-Free) optimizers.\n\n--- TraiNNer-Redux ---\n* MultiStepLR / StepLR: Fixed steps.\n* CosineAnnealingLR: Cosine descent.\n* ExponentialLR: Exponential decay (gamma^epoch).\n* ReduceLROnPlateau: Drops LR when loss plateaus.",
@@ -2777,14 +2777,14 @@ REDUX_ARCH_FIELDS = {
     "temporalspanv2": [{"label": "Feat Channels", "key": "feature_channels", "default": 48}, {"label": "Num Frames", "key": "num_frames", "default": 5}],
     # TFDAT (Kim2091) — pas de param frame exposé (fixé en dur à 5 en interne),
     # clip_size UI doit rester à 5 pour cette arch.
-    "tfdat": [{"label": "Embed Dim", "key": "embed_dim", "default": 120}, {"label": "Num Groups", "key": "num_groups", "default": 4}, {"label": "Depth/Groupe", "key": "depth_per_group", "default": 3}, {"label": "Window", "key": "window_size", "default": 8}],
+    "tfdat": [{"label": "Embed Dim", "key": "embed_dim", "default": 120}, {"label": "Num Groups", "key": "num_groups", "default": 4}, {"label": "Depth/Group", "key": "depth_per_group", "default": 3}, {"label": "Window", "key": "window_size", "default": 8}],
     # FDAT-RD (stinkybread) — presets small/medium/large ; défauts = presets de l'auteur.
     # Recette auteur : scale 2 + unshuffle_mod, patch LQ 120 (multiple de 30 / 60).
     **{_n: [
         {"label": "Unshuffle", "key": "unshuffle_mod", "default": "true", "type": "combobox",
          "choices": ["true", "false"], "tip_key": "fdat_rd_unshuffle"},
         {"label": "Groups", "key": "num_groups", "default": _g, "tip_key": "fdat_rd_groups"},
-        {"label": "Depth/Groupe", "key": "depth_per_group", "default": 2, "tip_key": "fdat_rd_depth"},
+        {"label": "Depth/Group", "key": "depth_per_group", "default": 2, "tip_key": "fdat_rd_depth"},
         {"label": "Dict Tokens", "key": "num_dict_tokens", "default": _m, "tip_key": "fdat_rd_dict"},
         {"label": "Upsampler", "key": "upsampler_type", "default": "transpose+conv", "type": "combobox",
          "choices": ["transpose+conv", "pixelshuffle", "pixelshuffledirect", "nearest+conv", "dysample"],
@@ -2800,7 +2800,7 @@ REDUX_ARCH_FIELDS = {
          "choices": ["mitchell", "catmull_rom", "spline16", "spline36", "spline64", "lanczos"],
          "tip_key": "fdat_rd3_resize"},
         {"label": "Groups", "key": "num_groups", "default": groups, "tip_key": "fdat_rd3_groups"},
-        {"label": "Depth/Groupe", "key": "depth_per_group", "default": 2, "tip_key": "fdat_rd3_depth"},
+        {"label": "Depth/Group", "key": "depth_per_group", "default": 2, "tip_key": "fdat_rd3_depth"},
         {"label": "Dict Tokens", "key": "num_dict_tokens", "default": tokens, "tip_key": "fdat_rd3_dict"},
         {"label": "Checkpoint", "key": "use_checkpoint", "default": "false", "type": "combobox",
          "choices": ["false", "true"], "tip_key": "fdat_rd3_checkpoint"},
@@ -2810,7 +2810,7 @@ REDUX_ARCH_FIELDS = {
     "tfdatv2": [
         {"label": "Embed Dim", "key": "embed_dim", "default": 120, "tip_key": "embed_dim"},
         {"label": "Num Groups", "key": "num_groups", "default": 4, "tip_key": "n_blocks"},
-        {"label": "Depth/Groupe", "key": "depth_per_group", "default": 3, "tip_key": "tfdatv2_depth"},
+        {"label": "Depth/Group", "key": "depth_per_group", "default": 3, "tip_key": "tfdatv2_depth"},
         {"label": "Window", "key": "window_size", "default": 8, "tip_key": "window_size"},
         {"label": "Flow Base Ch", "key": "flow_base_ch", "default": 32, "tip_key": "tfdatv2_flow"},
     ],

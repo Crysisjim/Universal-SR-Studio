@@ -1839,6 +1839,7 @@ def apply_engine_patches(
     except OSError as e:
         if log:
             log(tr(f"[PATCH] Installation OTF fixe échouée : {e}", f"[PATCH] Could not install Fixed OTF: {e}"))
+    applied = []  # one detail line per patch written this run (summarised in the log)
     for patch in ENGINE_PATCHES:
         if patch["engine"] != engine:
             continue
@@ -1879,14 +1880,22 @@ def apply_engine_patches(
             content = content.replace(patch["old"], patch["new"], 1)
             with open(target, "w", encoding="utf-8") as f:
                 f.write(content)
-            if log:
-                log(tr(
-                    f"[PATCH] {patch['path']} corrigé — {_desc(patch, 0)[:70]}...",
-                    f"[PATCH] {patch['path']} patched — {_desc(patch, 1)[:70]}...",
-                ))
+            applied.append(f"{patch['path']} — {_desc(patch, 1)}")
         except Exception as e:
             if log:
                 log(tr(f"[PATCH] Échec application {patch['path']} : {e}", f"[PATCH] Could not apply patch to {patch['path']}: {e}"))
+    if applied and log:
+        # One summary line instead of one line per patch (a fresh engine gets ~80);
+        # the full list goes to usrs_patches.log at the engine root.
+        detail = os.path.join(engine_root, "usrs_patches.log")
+        try:
+            with open(detail, "w", encoding="utf-8") as f:
+                f.write("\n".join(applied) + "\n")
+        except OSError:
+            detail = ""
+        where = tr(f" (détail : {detail})", f" (details: {detail})") if detail else ""
+        log(tr(f"[PATCH] {len(applied)} correctif(s) moteur appliqué(s){where}.",
+               f"[PATCH] {len(applied)} engine patch(es) applied{where}."))
 
 
 def apply_all_known_engines(base_dir: str, log: Optional[Callable[[str], None]] = None) -> None:

@@ -588,6 +588,7 @@ class TrainingRunner:
                 (os.path.join(core_dir, "custom_utils"), os.path.join(engine_dir, "traiNNer", "utils")),
             ]
         import shutil
+        injected = []  # summarised in one log line below (a fresh engine gets ~30 files)
         for src_dir, dst_dir in mapping:
             if not os.path.isdir(src_dir) or not os.path.isdir(dst_dir):
                 continue
@@ -603,9 +604,12 @@ class TrainingRunner:
                             need_copy = a.read() != b.read()
                     if need_copy:
                         shutil.copy2(src, dst)
-                        log_callback(_t(f"[INJECT] {fname} ajouté au moteur (custom feature ré-intégrée).\n", f"[INJECT] {fname} added to the engine (custom feature re-integrated).\n"))
+                        injected.append(fname)
                 except Exception as e:
                     log_callback(_t(f"[WARN] Injection {fname} échouée : {e}\n", f"[WARN] {fname} injection failed: {e}\n"))
+        if injected:
+            log_callback(_t(f"[INJECT] {len(injected)} fichier(s) custom ajouté(s) au moteur.\n",
+                            f"[INJECT] {len(injected)} custom file(s) added to the engine.\n"))
 
         # Small targeted patches to upstream engine files (bugs in files the official
         # engine ships, not whole custom files) — distinct from the whole-file
