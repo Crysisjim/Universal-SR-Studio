@@ -15,7 +15,9 @@ import random
 import re as _re
 import shutil as _shutil
 import subprocess as _subprocess
+import tempfile
 import time as _time
+from pathlib import Path
 
 
 def _resize_downscale(img, target_w, target_h, method, dpid_lambda=0.5):
@@ -187,34 +189,86 @@ def apply_degradations(img, opts):
 
 
 def degrade_one(pil_img, opts):
-    """Full single-image pipeline for the preview: downscale by `scale` then apply
-    `passes` rounds of degradations. Returns the LQ PIL image."""
-    from PIL import Image  # noqa: F401
-    img = pil_img.copy()
-    scale = opts["scale"]
-    img = _resize_downscale(img, max(1, img.width // scale), max(1, img.height // scale),
+    """Return the LQ image, including shared grain if requested."""
+    return degrade_pair(pil_img, opts)[1]
+
+
+def _shared_grain_enabled(opts):
+    return (opts.get("shared_grain") and float(opts.get("shared_grain_strength", 3)) > 0
+            and float(opts.get("shared_grain_prob", 1)) > 0)
+
+
+def degrade_pair(hq, opts):
+    """Apply the LQ pipeline, then optionally add one grain map to both outputs."""
+    scale = max(1, int(opts["scale"]))
+    img = _resize_downscale(hq, max(1, hq.width // scale), max(1, hq.height // scale),
                             opts["method"], opts.get("dpid_lambda", 0.5))
-    for _ in range(max(1, opts.get("passes", 1))):
+    for _ in range(max(1, int(opts.get("passes", 1)))):
         img = apply_degradations(img, opts)
-    return img
+    if not _shared_grain_enabled(opts) or random.random() >= float(opts.get("shared_grain_prob", 1)):
+        return hq, img
+
+    import numpy as np
+    from PIL import Image
+    strength = min(255., float(opts.get("shared_grain_strength", 3)))
+    # Symmetric Beta(0.5, 0.5), one signed offset per pixel shared by all three channels.
+    grain = np.rint((np.random.beta(.5, .5, (hq.height, hq.width)) * 2 - 1) * strength)
+    grain = Image.fromarray(grain.astype(np.int32))
+
+    def add_grain(image, noise):
+        rgb = np.asarray(image.convert("RGB"), dtype=np.int16)
+        return Image.fromarray(np.clip(rgb + np.asarray(noise)[..., None], 0, 255).astype(np.uint8))
+
+    return add_grain(hq, grain), add_grain(img, grain.resize(img.size, Image.Resampling.NEAREST))
 
 
 def paired_hq_dir(lq):
     """Where the matching HQ images go when the HQ side must change (auto-crop patches, or
-    sizes not divisible by the scale): the source HQ folder is never modified."""
+    sizes not divisible by the scale, or shared grain): the source HQ folder is never modified."""
     return os.path.normpath(lq).rstrip("\\/") + "_HQ"
+
+
+def _disjoint_folders(folders):
+    paths = [Path(p).resolve() for p in folders]
+    for i, a in enumerate(paths):
+        for b in paths[i + 1:]:
+            if a == b or a in b.parents or b in a.parents:
+                raise ValueError(f"Dossiers identiques ou imbriqués / Same or nested folders: {a} / {b}")
+
+
+def _save_grained_pair(hq_img, lq_img, hq_path, lq_path):
+    # Stage both PNGs before publishing either. A failed publication leaves only
+    # non-image staging paths so the training loader cannot see a partial pair.
+    staged, published = [], []
+    try:
+        for image, path in ((hq_img, hq_path), (lq_img, lq_path)):
+            with tempfile.NamedTemporaryFile(dir=path.parent, suffix=".tmp", delete=False) as f:
+                staged.append((Path(f.name), path))
+                image.save(f, format="PNG")
+        for temp, path in staged:
+            if os.path.lexists(path):
+                raise FileExistsError(path)
+            temp.rename(path)
+            published.append((temp, path))
+    except Exception:
+        for temp, path in reversed(published):
+            path.rename(temp)
+        raise
 
 
 def process_folder(hq, lq, opts, progress=None, preview=None, log=None, same_ext=False, only=None):
     """Batch-generate LQ images from an HQ folder. Callbacks:
       progress(frac, done, total) · preview(hq_snap, lq_snap) · log(msg).
     The engines need HQ = LQ x scale exactly. When the HQ side has to change (auto-crop,
-    or a size not divisible by the scale), the matching HQ images are written to
+    a size not divisible by the scale, or shared grain), the matching HQ images are written to
     paired_hq_dir(lq) and that folder is the GT folder to train with (logged).
     same_ext: name the LQ exactly like the HQ (video datasets match full file names).
     Returns (processed_count, total)."""
     from PIL import Image
     import shutil
+    shared_grain = _shared_grain_enabled(opts)
+    if shared_grain:
+        _disjoint_folders((hq, lq, paired_hq_dir(lq)))
     if os.path.normcase(os.path.abspath(hq)) == os.path.normcase(os.path.abspath(lq)):
         raise ValueError("Les dossiers HQ et LQ sont identiques : les HQ seraient écrasées. / "
                          "HQ and LQ folders are the same: the HQ images would be overwritten.")
@@ -230,11 +284,10 @@ def process_folder(hq, lq, opts, progress=None, preview=None, log=None, same_ext
             log("Aucune image trouvée. / No image found.")
         return 0, 0
     scale = max(1, int(opts["scale"]))
-    passes = max(1, int(opts.get("passes", 1)))
     autocrop = bool(opts.get("autocrop"))
     csz = (max(scale, int(opts.get("crop_sz", 256))) // scale) * scale  # patch = multiple of scale
     # does any HQ need a matching copy? (auto-crop, or a size not divisible by the scale)
-    need_pairs = autocrop
+    need_pairs = autocrop or shared_grain
     if not need_pairs and scale > 1:
         for fname in files:
             try:
@@ -245,7 +298,19 @@ def process_folder(hq, lq, opts, progress=None, preview=None, log=None, same_ext
             except Exception:
                 pass
     pair_dir = paired_hq_dir(lq) if need_pairs else None
+    if shared_grain:
+        names = [Path(f).with_suffix(".png").name if not same_ext else f for f in files]
+        if any(Path(n).suffix.lower() != ".png" for n in names):
+            raise ValueError("Le grain HQ+LQ exige une sortie PNG. / Shared HQ+LQ grain requires PNG output.")
+        if len({os.path.normcase(n) for n in names}) != len(names):
+            raise ValueError("Noms de sortie PNG en double. / Duplicate PNG output names.")
+        for name in names:
+            for folder in (pair_dir, lq):
+                path = Path(folder, name)
+                if os.path.lexists(path):
+                    raise FileExistsError(f"Sortie existante / Output already exists: {path}")
     if pair_dir:
+        _disjoint_folders((hq, lq, pair_dir))
         os.makedirs(pair_dir, exist_ok=True)
     live_every = max(1, total // 20)
     done = 0
@@ -260,27 +325,26 @@ def process_folder(hq, lq, opts, progress=None, preview=None, log=None, same_ext
             w2, h2 = (img.width // scale) * scale, (img.height // scale) * scale
             if (w2, h2) != img.size:
                 img = img.crop((0, 0, w2, h2)); changed = True
-            hq_snap = img.copy()
-            if pair_dir:
-                dst_hq = os.path.join(pair_dir, fname)
-                if changed:
-                    img.save(dst_hq)
+            hq_snap, lq_img = degrade_pair(img, opts)
+            if shared_grain:
+                name = fname if same_ext else Path(fname).with_suffix(".png").name
+                _save_grained_pair(hq_snap, lq_img, Path(pair_dir, name), Path(lq, name))
+            else:
+                if pair_dir:
+                    dst_hq = os.path.join(pair_dir, fname)
+                    if changed:
+                        img.save(dst_hq)
+                    else:
+                        shutil.copy2(os.path.join(hq, fname), dst_hq)
+                stem, ext = os.path.splitext(fname)
+                if same_ext and ext.lower() in (".jpg", ".jpeg"):
+                    lq_img.save(os.path.join(lq, fname), quality=100, subsampling=0)
+                elif same_ext:
+                    lq_img.save(os.path.join(lq, fname))
                 else:
-                    shutil.copy2(os.path.join(hq, fname), dst_hq)
-            lq_img = _resize_downscale(img, max(1, img.width // scale), max(1, img.height // scale),
-                                       opts["method"], opts.get("dpid_lambda", 0.5))
-            for _ in range(passes):
-                lq_img = apply_degradations(lq_img, opts)
+                    lq_img.save(os.path.join(lq, stem + ".png"))
             if preview and i % live_every == 0:
                 preview(hq_snap, lq_img.copy())
-            stem, ext = os.path.splitext(fname)
-            if same_ext and ext.lower() in (".jpg", ".jpeg"):
-                # same full name as the HQ frame; near-lossless so the JPEG adds no artifact
-                lq_img.save(os.path.join(lq, fname), quality=100, subsampling=0)
-            elif same_ext:
-                lq_img.save(os.path.join(lq, fname))
-            else:
-                lq_img.save(os.path.join(lq, stem + ".png"))
             done += 1
         except Exception as e:
             if log:
@@ -288,9 +352,8 @@ def process_folder(hq, lq, opts, progress=None, preview=None, log=None, same_ext
         if progress:
             progress((i + 1) / total, i + 1, total)
     if pair_dir and log:
-        log(f"ℹ HQ appariées (recadrées au multiple de l'échelle / patchs) : {pair_dir} — "
-            f"à utiliser comme dossier GT. / Matched HQ (cropped to a multiple of the scale / "
-            f"patches): {pair_dir} — use it as the GT folder.")
+        log(f"ℹ HQ appariées, à utiliser comme dossier GT : {pair_dir}. / "
+            f"Matched HQ, use as the GT folder: {pair_dir}.")
     return done, total
 
 
@@ -672,24 +735,25 @@ def extract_frames(video_path, out_dir, prefix, fps=0, ffmpeg_path=None, digits=
     tail = []
     cancelled = False
     if proc.stdout is not None:
-        for line in proc.stdout:
-            line = line.rstrip()
-            if not line:
-                continue
-            tail.append(line)
-            if len(tail) > 20:
-                tail.pop(0)
-            m = frame_re.search(line)
-            if m:
-                n = int(m.group(1))
-                if n != last:
-                    last = n
-                    if progress:
-                        progress(n)
-            if cancel_check and cancel_check():
-                cancelled = True
-                proc.terminate()
-                break
+        with proc.stdout as output:
+            for line in output:
+                line = line.rstrip()
+                if not line:
+                    continue
+                tail.append(line)
+                if len(tail) > 20:
+                    tail.pop(0)
+                m = frame_re.search(line)
+                if m:
+                    n = int(m.group(1))
+                    if n != last:
+                        last = n
+                        if progress:
+                            progress(n)
+                if cancel_check and cancel_check():
+                    cancelled = True
+                    proc.terminate()
+                    break
     proc.wait()
     if cancelled:
         if log:
@@ -756,6 +820,14 @@ def process_video(video_path, hq_dir, lq_dir, opts, prefix=None, fps=0,
     if _vc > 0:
         _dirs["Val HQ"] = val_hq_dir or (hq_dir.rstrip("/\\") + "_val")
         _dirs["Val LQ"] = val_lq_dir or (lq_dir.rstrip("/\\") + "_val")
+    shared_grain = _shared_grain_enabled(opts)
+    if shared_grain:
+        if (img_format or "png8").lower() != "png8":
+            raise ValueError("Le grain HQ+LQ en vidéo exige PNG 8 bits. / "
+                             "Video HQ+LQ grain requires 8-bit PNG.")
+        _dirs["Train GT"] = paired_hq_dir(lq_dir)
+        if _vc > 0:
+            _dirs["Val GT"] = paired_hq_dir(_dirs["Val LQ"])
     _abs = {k: os.path.normcase(os.path.abspath(v)) for k, v in _dirs.items()}
     _keys = list(_abs)
     for i, a in enumerate(_keys):
@@ -763,6 +835,14 @@ def process_video(video_path, hq_dir, lq_dir, opts, prefix=None, fps=0,
             pa, pb = _abs[a], _abs[b]
             if pa == pb or pa.startswith(pb + os.sep) or pb.startswith(pa + os.sep):
                 raise ValueError(f"Dossiers {a} et {b} identiques ou imbriqués : {_dirs[a]} / {_dirs[b]}")
+    if shared_grain:
+        _disjoint_folders(_dirs.values())
+        # Detect collisions across both splits before FFmpeg writes any frames.
+        prefix_key = (scene_prefix + "_").casefold()
+        for folder in map(Path, _dirs.values()):
+            if folder.is_dir() and any(p.name.casefold().startswith(prefix_key)
+                                       and p.suffix.lower() == ".png" for p in folder.iterdir()):
+                raise FileExistsError(f"Préfixe vidéo déjà présent / Video prefix already exists: {folder} / {scene_prefix}")
     # B27: frames of an earlier extraction with the same prefix would be mixed in
     _ext = EXTRACT_FORMATS.get((img_format or "png8").lower(), EXTRACT_FORMATS["png8"])[0]
     if os.path.isdir(hq_dir):
@@ -854,13 +934,14 @@ def process_video(video_path, hq_dir, lq_dir, opts, prefix=None, fps=0,
                 progress("val", frac, done, total)
 
         n_val_done, total_val = process_folder(val_hq_dir, val_lq_dir, opts,
-                                               progress=_val_progress, log=log, same_ext=True)
+                                               progress=_val_progress, log=log, same_ext=True,
+                                               only=val_files if shared_grain else None)
 
     return {
         "prefix": scene_prefix,
         "frames_extracted": n_extracted,
-        "train_hq": hq_dir, "train_lq": lq_dir,
+        "train_hq": paired_hq_dir(lq_dir) if shared_grain else hq_dir, "train_lq": lq_dir,
         "train_processed": n_train, "train_total": total_train,
-        "val_hq": val_hq_dir, "val_lq": val_lq_dir,
+        "val_hq": paired_hq_dir(val_lq_dir) if shared_grain and total_val else val_hq_dir, "val_lq": val_lq_dir,
         "val_moved": n_val_moved, "val_processed": n_val_done, "val_total": total_val,
     }

@@ -42,6 +42,9 @@ _TABS = {
     tr("🔧 Basique", "🔧 Basic"): [
         ("gen_blur", tr("Flou gaussien", "Gaussian Blur"), [("σ", "gen_blur_sigma", 1.0, 0.1, 8.0, 0.1)]),
         ("gen_noise", tr("Bruit gaussien", "Gaussian Noise"), [("σ", "gen_noise_sigma", 10, 1, 50, 1)]),
+        ("gen_shared_grain", tr("Grain HQ + LQ", "HQ + LQ grain"), [
+            (tr("Amplitude", "Amplitude"), "gen_shared_grain_strength", 3, 1, 16, 1),
+            (tr("Probabilité", "Probability"), "gen_shared_grain_prob", 1.0, 0.0, 1.0, 0.05)]),
         ("gen_jpeg", tr("Compression JPEG", "JPEG Compression"), [(tr("Qualité", "Quality"), "gen_jpeg_q", 50, 1, 99, 1)]),
         ("gen_color_jitter", "Color Jitter (±10%)", []),
         ("gen_sharpen", tr("Netteté", "Sharpness"), [(tr("Intensité", "Intensity"), "gen_sharpen_amt", 1.5, 1.0, 3.0, 0.1)]),
@@ -94,6 +97,13 @@ _GEN_TIPS = {
                    "Gaussian blur: softens the image (simulates a missed focus or an upscale).\nσ ↑ = blurrier."),
     "gen_noise": tr("Bruit gaussien : grain aléatoire (simule capteur, haute sensibilité ISO).\nσ ↑ = plus de grain.",
                     "Gaussian noise: random grain (simulates a sensor, high ISO sensitivity).\nσ ↑ = more grain."),
+    "gen_shared_grain": tr(
+        "Une carte de grain est ajoutée au HQ et réduite en nearest pour le LQ. "
+        "Amplitude en niveaux 8 bits, probabilité par paire. Les HQ appariés sont écrits "
+        "en PNG 8 bits dans le dossier LQ_HQ. En mode vidéo, sélectionner PNG 8 bits.",
+        "One grain map is added to HQ and nearest-neighbor resized for LQ. "
+        "Amplitude in 8-bit levels, probability per pair. Matched HQ images are written "
+        "as 8-bit PNGs in the LQ_HQ folder. In video mode, select 8-bit PNG."),
     "gen_jpeg": tr("Compression JPEG : artefacts en blocs 8×8 + halos sur les contours.\nQualité ↓ = plus d'artefacts.",
                    "JPEG compression: 8×8 block artifacts + edge halos.\nQuality ↓ = more artifacts."),
     "gen_color_jitter": tr("Variation aléatoire ±10% de luminosité / contraste / saturation, ±5% de teinte.",
@@ -200,7 +210,7 @@ class _GenSlider(QWidget):
 
 
 class _PreviewWorker(QThread):
-    done = Signal(bytes)
+    done = Signal(bytes, bytes)
     fail = Signal(str)
 
     def __init__(self, pil_img, opts):
@@ -208,10 +218,11 @@ class _PreviewWorker(QThread):
 
     def run(self):
         try:
-            from src.core.lq_generator import degrade_one
-            out = degrade_one(self.pil, self.opts)
-            buf = io.BytesIO(); out.save(buf, format="PNG")
-            self.done.emit(buf.getvalue())
+            from src.core.lq_generator import degrade_pair
+            hq, lq = degrade_pair(self.pil, self.opts)
+            before = io.BytesIO(); hq.save(before, format="PNG")
+            after = io.BytesIO(); lq.save(after, format="PNG")
+            self.done.emit(before.getvalue(), after.getvalue())
         except Exception as e:
             self.fail.emit(str(e))
 
@@ -796,6 +807,9 @@ class GenLQPage(QWidget):
             "dpid_lambda": self.dpid_sld.value() / 100,
             "blur": _bv("gen_blur"), "blur_sigma": _fv("gen_blur_sigma", 1.0),
             "noise": _bv("gen_noise"), "noise_sigma": _fv("gen_noise_sigma", 10),
+            "shared_grain": _bv("gen_shared_grain"),
+            "shared_grain_strength": _iv("gen_shared_grain_strength", 3),
+            "shared_grain_prob": _fv("gen_shared_grain_prob", 1.0),
             "jpeg": _bv("gen_jpeg"), "jpeg_q": _iv("gen_jpeg_q", 50),
             "color_jitter": _bv("gen_color_jitter"),
             "sharpen": _bv("gen_sharpen"), "sharpen_amt": _fv("gen_sharpen_amt", 1.5),
@@ -871,21 +885,27 @@ class GenLQPage(QWidget):
             self.prev_status.setText(str(e)); self.prev_status.setStyleSheet("color:#e74c3c;")
 
     def _apply_preview(self):
+        if getattr(self, "_pw", None) is not None:
+            return
         if self._prev_pil is None:
             self.prev_status.setText(tr("Charger une image d'abord.", "Load an image first.")); self.prev_status.setStyleSheet("color:#e67e22;")
             return
         self.prev_status.setText(tr("Traitement…", "Processing…")); self.prev_status.setStyleSheet("color:#3498db;")
         self._pw = _PreviewWorker(self._prev_pil, self._collect_opts())
-        self._pw.done.connect(self._preview_ready); self._pw.fail.connect(self._preview_fail); self._pw.start()
+        self._pw.done.connect(self._preview_ready); self._pw.fail.connect(self._preview_fail)
+        self._pw.finished.connect(self._preview_finished)
+        self._pw.finished.connect(self._pw.deleteLater)
+        self._pw.start()
 
-    def _preview_ready(self, data):
-        pm = QPixmap(); pm.loadFromData(data)
-        self._set_preview(self.prev_after, pm)
+    def _preview_ready(self, before, after):
+        self._on_batch_preview(before, after)
         self.prev_status.setText(tr("Aperçu mis à jour.", "Preview updated.")); self.prev_status.setStyleSheet("color:#2ecc71;")
-        self._pw = None
 
     def _preview_fail(self, msg):
-        self.prev_status.setText(msg); self.prev_status.setStyleSheet("color:#e74c3c;"); self._pw = None
+        self.prev_status.setText(msg); self.prev_status.setStyleSheet("color:#e74c3c;")
+
+    def _preview_finished(self):
+        self._pw = None
 
     # ── run batch ─────────────────────────────────────────────────────────────
     def _run(self):
