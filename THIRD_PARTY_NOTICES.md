@@ -23,6 +23,7 @@ Licenses were checked against each upstream repository (October 2026).
 | `paragonsr_arch.py`, `paragonsr2_arch.py`, `resampler.py` | [ParagonSR](https://github.com/Phhofm/ParagonSR) — Phhofm | MIT |
 | `aether_arch.py`, `aether_core.py` | [AetherNet](https://github.com/Phhofm/aethernet) — Phhofm | MIT |
 | `pulse_arch.py` (+ `custom_utils/icnr.py`) | [PULSE](https://huggingface.co/Phips/PULSE) — Philip Hofmann (Phhofm) | MIT |
+| `ucan_arch.py` | [UCAN](https://github.com/hokiyoshi/UCAN) — Cao Thien Tan et al. (CVPR 2026) | Apache-2.0 |
 | `gfisrv2_arch.py` | [GFISRv2](https://github.com/umzi2/gfisrv2) — umzi2 | MIT |
 | `spanpp_arch.py` | [SPANpp](https://github.com/umzi2/spanpp) — umzi2 | MIT |
 | `smosr_arch.py` | [SMoSR](https://github.com/umzi2/SMoSR) — umzi2 | MIT |
