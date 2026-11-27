@@ -1730,7 +1730,12 @@ class ConfigHandler:
                                "criterion": data.get("linedistiller_criterion", "l1")})
             # PerceptualFP16Loss — perceptual loss computed in FP16 (lower VRAM). (Redux dev)
             if safe_bool("loss_percep_fp16", False):
-                losses.append({"type": "perceptualfp16loss",
+                # traiNNer-redux master merged it into perceptualloss (fp16 where as
+                # accurate; perceptualfp16loss is a deprecated alias). Keep the alias
+                # only when the regular perceptual loss is on too: both would get the
+                # same l_g_perceptual label otherwise.
+                losses.append({"type": "perceptualfp16loss" if safe_bool("loss_percep", False)
+                               else "perceptualloss",
                                "loss_weight": safe_num("weight_loss_percep_fp16", 1.0, float),
                                "criterion": data.get("percep_fp16_criterion", "charbonnier")})
             # AESOPLoss (AESOP-SR, CVPR 2025): distance after a frozen pretrained
