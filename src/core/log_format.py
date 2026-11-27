@@ -264,7 +264,12 @@ class ReduxLogFormatter:
             self._redux_buf += " " + stripped
             if self._redux_buf_kind == "iter":
                 has_scale_d = bool(re.search(r"scale_d:\s*[0-9.eE+\-]+", self._redux_buf))
-                if has_scale_d or self._redux_buf_lines > 14:
+                # No discriminator yet (PSNR phase / delayed GAN): scale_g is the last
+                # field. With many losses the record wraps over 15+ lines, so the old
+                # 14-line cap cut it before l_g_total and the rest showed raw.
+                no_d_done = ("l_d_" not in self._redux_buf
+                             and bool(re.search(r"scale_g:\s*[0-9.eE+\-]+", self._redux_buf)))
+                if has_scale_d or no_d_done or self._redux_buf_lines > 40:
                     flushed = self._flush_redux_buf()
                     self._redux_draining = True
                     return [flushed] if flushed else []
