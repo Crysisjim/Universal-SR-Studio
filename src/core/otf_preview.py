@@ -8,6 +8,7 @@ import os
 import io
 import math
 import random
+from functools import lru_cache
 from typing import Tuple
 
 if __package__:
@@ -266,8 +267,12 @@ def apply_noise(img, noise_range=(1, 30), gray_prob=0.4):
 def apply_jpeg(img, quality_range=(30, 95)):
     """Apply JPEG compression."""
     q = random.randint(int(quality_range[0]), int(quality_range[1]))
+    return _jpeg_quality(img, q)
+
+
+def _jpeg_quality(img, quality):
     buf = io.BytesIO()
-    img.save(buf, format="JPEG", quality=q)
+    img.save(buf, format="JPEG", quality=quality)
     buf.seek(0)
     return Image.open(buf).convert("RGB")
 
@@ -466,12 +471,13 @@ def apply_interlace_flicker_pil(img, strength_range=(0.1, 0.4)):
     return Image.fromarray(np.clip(arr, 0, 255).astype(np.uint8))
 
 
-def apply_interlace_blend_pil(img, strength_range=(0.3, 1.0)):
+def apply_interlace_blend_pil(img, strength_range=(0.3, 1.0), shift=None):
     """Field blending: ghosting between fields (bob deinterlace artifact)."""
     if not NUMPY_AVAILABLE:
         return img
     strength = random.uniform(*strength_range)
-    shift = random.choice([1, 2, 3])
+    if shift is None:
+        shift = random.choice([1, 2, 3])
     arr = np.array(img).astype(np.float32)
     shifted = np.roll(arr, shift, axis=0)
     result = arr * (1.0 - strength * 0.4) + shifted * (strength * 0.4)
@@ -948,6 +954,135 @@ def _apply_stage_noise(img, deg, stage):
     )
 
 
+def _fixed_blur(img, kernels, suffix, redux):
+    size = kernels["blur_kernel_size" + suffix]
+    if not redux:
+        from .otf_fixed import NEOSR_KERNEL_SIZES
+        size = random.choice(NEOSR_KERNEL_SIZES)
+    sigma = kernels["blur_sigma" + suffix][0]
+    kind = kernels["kernel_list" + suffix][0]
+    if kind.startswith("plateau"):
+        kernel = _bivariate_plateau(size, sigma, sigma, 0, 1)
+    else:
+        # Generalized beta=1 reduces to Gaussian. Equal sigmas make rotation immaterial.
+        kernel = _bivariate_gaussian(size, sigma, sigma, 0)
+    return apply_kernel_pil(img, kernel), kind, size, sigma
+
+
+def _fixed_noise(img, strength, gaussian, grayscale):
+    arr = np.asarray(img, dtype=np.float32)
+    signal = arr
+    if grayscale:
+        signal = np.sum(arr * [0.2989, 0.587, 0.114], axis=-1, keepdims=True)
+    if gaussian:
+        delta = np.random.normal(0, strength, signal.shape)
+    else:
+        signal = np.rint(signal) / 255
+        levels = 2 ** math.ceil(math.log2(np.unique(signal).size))
+        delta = (np.random.poisson(signal * levels) / levels - signal) * strength * 255
+    return Image.fromarray(np.clip(np.rint(arr + delta), 0, 255).astype(np.uint8))
+
+
+@lru_cache(maxsize=1)
+def _custom_tensor_pipeline():
+    from .otf_custom_degradations import PATCH_CODE
+    namespace = {}
+    exec(compile(PATCH_CODE, "<otf_custom_degradations>", "exec"), namespace)
+    return namespace["custom_degrade"]
+
+
+def _apply_fixed_otf(img, config, scale):
+    from .otf_fixed import fixed_otf_options, NEOSR_KERNEL_SIZES, NEOSR_RESIZE_MODES
+
+    if not NUMPY_AVAILABLE:
+        raise RuntimeError(tr("L’aperçu OTF fixe requiert NumPy.", "Fixed OTF preview requires NumPy."))
+
+    redux = "redux" in str(config.get("engine", "TraiNNer-Redux")).lower()
+    model, kernels, custom = fixed_otf_options(config, redux=redux)
+    log = []
+    out = img
+    ori_w, ori_h = img.size
+    target = (max(1, ori_w // scale), max(1, ori_h // scale))
+    modes = dict(_resize_mode_map(), area=Image.Resampling.BOX)
+
+    def resize(im, size, suffix, label):
+        mode = model["resize_mode_list" + suffix][0] if redux else random.choice(NEOSR_RESIZE_MODES)
+        log.append(f"{label} {mode} → {size[0]}×{size[1]}")
+        return im.resize(size, modes[mode])
+
+    def jpeg(im, suffix, stage):
+        if not redux or model["jpeg_prob" + suffix]:
+            quality = model["jpeg_range" + suffix][0]
+            log.append(f"JPEG{stage} q={quality}")
+            return _jpeg_quality(im, quality)
+        return im
+
+    if model.get("lq_usm"):
+        radius = model["lq_usm_radius_range"][0]
+        out = out.filter(ImageFilter.UnsharpMask(radius=radius, percent=150, threshold=2))
+        log.append(f"LQ-USM r={radius}")
+    if model.get("thicklines_prob"):
+        out = Image.blend(out, apply_thicklines(out), 0.25)
+        log.append(tr("Épaississement des lignes", "ThickLines"))
+
+    for stage, suffix, blur in ((1, "", "blur_prob"), (2, "2", "blur_prob2" if redux else "second_blur_prob")):
+        # NeoSR still executes the stage-1 convolution when the configured kernel is an impulse.
+        if model[blur]:
+            out, kind, size, sigma = _fixed_blur(out, kernels, suffix, redux)
+            log.append(tr(f"Flou{stage} {kind} {size} px σ={sigma:g}", f"Blur{stage} {kind} {size} px σ={sigma:g}"))
+
+        bound = model["resize_range" + suffix][0]
+        factor = random.uniform(min(1, bound), max(1, bound)) if bound != 1 else 1
+        if factor != 1 or (not redux and stage == 2):
+            w, h = out.size if stage == 1 else (ori_w / scale, ori_h / scale)
+            pixel_size = round if redux and stage == 1 else int
+            size = (max(1, pixel_size(w * factor)), max(1, pixel_size(h * factor)))
+            out = resize(out, size, suffix,
+                         tr(f"Redimensionnement {stage} ×{factor:.3f}", f"Resize {stage} ×{factor:.3f}"))
+
+        gaussian = bool(model["gaussian_noise_prob" + suffix])
+        strength = model[("noise_range" if gaussian else "poisson_scale_range") + suffix][0]
+        if strength:
+            gray = bool(model["gray_noise_prob" + suffix])
+            out = _fixed_noise(out, strength, gaussian, gray)
+            kind = tr("gaussien", "Gaussian") if gaussian else "Poisson"
+            color = tr("mono", "gray") if gray else tr("couleur", "color")
+            log.append(tr(f"Bruit{stage} {kind} {strength:g} ({color})",
+                          f"Noise{stage} {kind} {strength:g} ({color})"))
+
+        if stage == 1:
+            out = jpeg(out, "", 1)
+
+    jpeg_before = (not redux or model["jpeg_prob2"]) and random.random() < 0.5
+    if jpeg_before:
+        out = jpeg(out, "2", 2)
+    out = resize(out, target, "3", tr("Redimensionnement final", "Final resize"))
+    if kernels["final_sinc_prob"]:
+        size = kernels["final_kernel_range"][0] if redux else random.choice(NEOSR_KERNEL_SIZES)
+        cutoff = random.uniform(math.pi / 3, math.pi)
+        out = apply_kernel_pil(out, _circular_lowpass_kernel(cutoff, size))
+        log.append(f"Sinc {size} px ω={cutoff:.3f}")
+    if not jpeg_before:
+        out = jpeg(out, "2", 2)
+
+    if custom and redux:
+        try:
+            import torch
+        except (ImportError, OSError):
+            log.append(tr("Aperçu custom approximatif (Pillow)", "Approximate custom preview (Pillow)"))
+            return _apply_custom_pil(out, custom, log, fixed=True)
+        tensor = torch.from_numpy(np.array(out)).permute(2, 0, 1).unsqueeze(0).float() / 255
+        with torch.no_grad():
+            tensor = _custom_tensor_pipeline()(tensor, custom)
+        out = Image.fromarray(tensor[0].permute(1, 2, 0).mul(255).round().clamp(0, 255).byte().numpy())
+        log.extend(key[:-5] for key, value in custom.items()
+                   if key.endswith("_prob") and key != "smooth_banding_dark_prob" and value)
+    elif custom:
+        log.append(tr("Options custom exportées, ignorées par NeoSR natif.",
+                      "Custom options exported, ignored by stock NeoSR."))
+    return out, log
+
+
 def apply_otf_pipeline(img, config: dict, scale: int | None = None) -> Tuple:
     """
     Apply the full OTF degradation pipeline, ported step-for-step from
@@ -974,6 +1109,8 @@ def apply_otf_pipeline(img, config: dict, scale: int | None = None) -> Tuple:
             scale = 4
     if img.mode != "RGB":
         img = img.convert("RGB")
+    if config.get("otf_mode") == "fixed":
+        return _apply_fixed_otf(img, config, scale)
 
     # NeoSR/Real-ESRGAN configs nest degradations under [degradations] table.
     # We merge: top-level keys take precedence, then [degradations].
@@ -1061,7 +1198,11 @@ def apply_otf_pipeline(img, config: dict, scale: int | None = None) -> Tuple:
             log.append(l2)
         out, l1 = _final_resize_sinc(out); log.append(l1)
 
-    # ===== Custom degradations — run LAST, exactly like USR_STUDIO_CUSTOM_HOOK =====
+    return _apply_custom_pil(out, deg, log)
+
+
+def _apply_custom_pil(out, deg, log, *, fixed=False):
+    # Custom degradations run last, like USR_STUDIO_CUSTOM_HOOK.
     if random.random() < float(deg.get("posterize_prob", 0.0)):
         bits_range = _parse_range(deg.get("posterize_bits_range", "[3, 6]"), (3, 6))
         out = apply_posterize(out, bits_range)
@@ -1122,7 +1263,7 @@ def apply_otf_pipeline(img, config: dict, scale: int | None = None) -> Tuple:
 
     if random.random() < float(deg.get("interlace_blend_prob", 0.0)):
         st_range = _parse_range(deg.get("interlace_blend_strength_range", "[0.3, 1.0]"), (0.3, 1.0))
-        out = apply_interlace_blend_pil(out, st_range)
+        out = apply_interlace_blend_pil(out, st_range, shift=1 if fixed else None)
         log.append(tr(f"Fusion d’entrelacement intensité~U{st_range}", f"Interlace-Blend str~U{st_range}"))
 
     if random.random() < float(deg.get("film_grain_prob", 0.0)):
@@ -1153,7 +1294,7 @@ def apply_otf_pipeline(img, config: dict, scale: int | None = None) -> Tuple:
         out = apply_screentone(out, dot_size=ds, angle_deg=ang, dot_type=dtp, color_space=csp)
         log.append(tr(f"Trame taille={ds} angle={ang:.0f}° type={dtp}", f"Screentone size={ds} angle={ang:.0f}° type={dtp}"))
 
-    if random.random() < float(deg.get("dithering_prob", 0.0)):
+    if not fixed and random.random() < float(deg.get("dithering_prob", 0.0)):
         nc_range = _parse_range(deg.get("dithering_color_ch", "[2, 8]"), (2, 8))
         n_colors = int(random.uniform(nc_range[0], nc_range[1]))
         dtype    = str(deg.get("dithering_type", "floyd_steinberg"))
@@ -1177,6 +1318,18 @@ def apply_otf_pipeline(img, config: dict, scale: int | None = None) -> Tuple:
             f"Sinusoïde forme~U{sh_range} alpha~U{al_range} orient={orient}",
             f"Sinusoidal shape~U{sh_range} alpha~U{al_range} orient={orient}",
         ))
+
+    if fixed and deg.get("dithering_prob"):
+        levels = max(2, deg["dithering_color_ch"][0])
+        kind = deg["dithering_type"]
+        arr = np.asarray(out, dtype=np.float32) * ((levels - 1) / 255)
+        if kind == "ordered":
+            bayer = np.array([[0, 8, 2, 10], [12, 4, 14, 6],
+                              [3, 11, 1, 9], [15, 7, 13, 5]], dtype=np.float32) / 16 - 0.5
+            rows, cols = np.indices(arr.shape[:2], sparse=True)
+            arr += bayer[rows % 4, cols % 4][..., None]
+        out = Image.fromarray(np.clip(np.rint(np.rint(arr) * (255 / (levels - 1))), 0, 255).astype(np.uint8))
+        log.append(tr(f"Tramage {kind} niveaux={levels}", f"Dithering {kind} levels={levels}"))
 
     if random.random() < float(deg.get("subsampling_prob", 0.0)):
         fmt = str(deg.get("subsampling_format", "4:2:0"))
