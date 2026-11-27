@@ -46,7 +46,8 @@ def _parse_size(value):
 
 def _translator(opts):
     # The portable converter runs outside the Qt process.
-    return (lambda fr, en: en) if opts.get("lang") == "en" else (lambda fr, en: fr)
+    lang = opts.get("lang") or ("en" if os.environ.get("USRS_UI_LANG") == "en" else "fr")
+    return (lambda fr, en: en) if lang == "en" else (lambda fr, en: fr)
 
 
 def _export_size(model, scale, opts, default, log, *, unshuffle_mod=False, align=1, minimum=0, traced_factor=1):
