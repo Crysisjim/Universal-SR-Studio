@@ -1152,6 +1152,13 @@ def get_tooltip(key: str, default: str = "") -> str:
 # tables below that had no text in either language (MambaIR/v2, a few NeoSR fields,
 # discriminator params). ─────────────────────────────────────────────────────────
 TOOLTIPS.update({
+    "lsm_embed_dim": "LSM — largeur des blocs à attention locale et modulation sémantique.\nLargeur paire d'au moins 32. La moitié doit être divisible par le nombre de têtes par branche.\n[+] Une largeur supérieure augmente la VRAM et le temps de calcul.",
+    "lsm_depth": "Nombre de blocs par groupe résiduel, avec au moins deux blocs par groupe.\nChaque groupe alterne attention et LRU. Faites correspondre la longueur de la liste des têtes.",
+    "lsm_num_heads": "Nombre nominal de têtes par groupe. Chacune des deux branches utilise la moitié, arrondie à l'entier inférieur.\nLes presets classiques reprennent la valeur nominale 5 du YAML officiel.",
+    "lsm_d_state": "Largeur de l'état récurrent. Le dictionnaire contient quatre jetons sémantiques par canal d'état.",
+    "lsm_mlp_ratio": "Facteur d'expansion du MLP. Sa largeur interne est la partie entière du produit largeur × facteur.",
+    "lsm_split_size": "Dimensions des fenêtres d'attention, du côté court au côté long.\nL'image est complétée pour que les deux branches puissent former leurs fenêtres.",
+    "lsm_resi_connection": "Convolution résiduelle après chaque groupe et en fin de tronc.\n3conv utilise un goulot d'étranglement pour réduire le nombre de paramètres.",
     "bias": "Ajoute un terme de biais aux convolutions de l'arch.\nGénéralement sans effet visible ; garder la valeur par défaut de l'arch (ses poids pré-entraînés en dépendent).",
     "res_num": "ASID — nombre de blocs résiduels par étage.\nPlus = plus de capacité, plus lent et plus de VRAM.\nDéfaut : 3.",
     "ffn_scale": "Facteur d'expansion du bloc feed-forward (largeur interne = dim × facteur).\nPlus = plus de capacité, plus lent.\nDéfaut : 2.0.",
@@ -1179,6 +1186,13 @@ TOOLTIPS.update({
     "input_size": "VGG-style — taille d'image attendue par le discriminateur (128 ou 256).\nDoit être égale à la taille du patch HR (patch LQ × scale).",
 })
 TOOLTIPS_EN.update({
+    "lsm_embed_dim": "LSM — width of the local attention and semantic modulation blocks.\nUse an even width of at least 32. Half the width must be divisible by the number of heads per branch.\n[+] A wider model uses more VRAM and computation.",
+    "lsm_depth": "Blocks per residual group, with at least two blocks per group.\nEach group alternates attention and LRU. Match the length of the head-count list.",
+    "lsm_num_heads": "Nominal head count per group. Each of the two branches uses half, rounded down.\nThe classical presets keep the official YAML's nominal count of 5.",
+    "lsm_d_state": "Width of the recurrent state. The dictionary has four semantic tokens per state channel.",
+    "lsm_mlp_ratio": "MLP expansion factor. The hidden width is the integer part of width × factor.",
+    "lsm_split_size": "Attention window dimensions, shortest side first.\nThe model pads the image so both branches can form their windows.",
+    "lsm_resi_connection": "Residual convolution after each group and at the end of the trunk.\n3conv uses a bottleneck to reduce the parameter count.",
     "bias": "Adds a bias term to the arch's convolutions.\nUsually no visible effect; keep the arch default (its pretrained weights depend on it).",
     "res_num": "ASID — residual blocks per stage.\nMore = more capacity, slower, more VRAM.\nDefault: 3.",
     "ffn_scale": "Expansion factor of the feed-forward block (inner width = dim × factor).\nMore = more capacity, slower.\nDefault: 2.0.",
@@ -1988,6 +2002,8 @@ REDUX_ARCH_FAMILIES = {
         # PULSE (Phhofm, HF Phips/PULSE) — petit frère de NERVE : base fixe Magic Kernel
         # Sharp 2013 + 8 blocs conv-ReLU-conv, graphe Conv/ReLU/DepthToSpace (TRT/NCNN)
         "pulse", "pulse_fast",
+        # LSM (Choi et al., CVPR 2026 Findings) — attention locale et LRU modulée.
+        "lsm_light", "lsm_s", "lsm",
         # WireSR (CF2lter) — anti-aliasing / lignes fines (modèle 1x_Wired)
         *(["wiresr"] if _wiresr_available() else []),
         # FDAT-RD (stinkybread) — FDAT + fenêtres rectangulaires 10×30 + dictionnaire de
@@ -2351,7 +2367,24 @@ REDUX_LOSS_INFO = {
 }
 
 # --- LISTE COMPLETE ARCHITECTURES REDUX ---
+def _lsm_fields(width, depth, heads, state, mlp_ratio):
+    return [
+        {"label": "Embed Dim", "key": "embed_dim", "default": width, "tip_key": "lsm_embed_dim"},
+        {"label": "Depth", "key": "depth", "default": str(depth), "tip_key": "lsm_depth"},
+        {"label": "Num Heads", "key": "num_heads", "default": str([heads] * len(depth)),
+         "tip_key": "lsm_num_heads"},
+        {"label": "D State", "key": "d_state", "default": state, "tip_key": "lsm_d_state"},
+        {"label": "MLP Ratio", "key": "mlp_ratio", "default": mlp_ratio, "tip_key": "lsm_mlp_ratio"},
+        {"label": "Split Size", "key": "split_size", "default": "[8, 32]", "tip_key": "lsm_split_size"},
+        {"label": "Resi Connection", "key": "resi_connection", "default": "1conv",
+         "type": "combobox", "choices": ["1conv", "3conv"], "tip_key": "lsm_resi_connection"},
+    ]
+
+
 REDUX_ARCH_FIELDS = {
+    "lsm_light": _lsm_fields(60, [6] * 4, 4, 16, 1.0),
+    "lsm_s": _lsm_fields(180, [5] * 6, 5, 32, 2.0),
+    "lsm": _lsm_fields(180, [5] * 8, 5, 32, 2.0),
     # ATD
     "atd": [{"label": "Embed Dim", "key": "embed_dim", "default": 210}, {"label": "Depths", "key": "depths", "default": "[6, 6, 6, 6, 6, 6]"}, {"label": "Category Size", "key": "category_size", "default": 256}],
     "atd_light": [{"label": "Embed Dim", "key": "embed_dim", "default": 48}, {"label": "Depths", "key": "depths", "default": "[6, 6, 6, 6]"}, {"label": "Category Size", "key": "category_size", "default": 128}],
@@ -2816,6 +2849,9 @@ def arch_min_scale(arch: str) -> int:
 # (ambigüité connue), donc il n'y a pas de valeur par défaut sûre à déduire.
 ARCH_ALLOWED_SCALES = {
     "msdan": frozenset({2, 3, 4}),
+    "lsm_light": frozenset({2, 3, 4}),
+    "lsm_s": frozenset({2, 3, 4}),
+    "lsm": frozenset({2, 3, 4}),
     # swin2sr_l uses the "nearest+conv" upsampler, which asserts upscale == 4.
     "swin2sr_l": frozenset({4}),
     # WSR / DUAL (Rift73) : 1x, 2x et 4x natifs uniquement (ValueError sinon).

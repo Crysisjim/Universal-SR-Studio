@@ -219,6 +219,11 @@ ARCH_MULTIPLIER = {
     # Paper: 146.3 / 182.4 GMAC at 720p output; the L preset has ~1.29x the parameters.
     "ucan": 2.2,
     "ucan_l": 1.75,
+    # LSM estimates: Pascal FP32 generator timings at x2, batch 1, 64px
+    # (~195/267/334 ms), extrapolated to batch 4 with overhead for a training step.
+    "lsm_light": 5.5,
+    "lsm_s": 4.1,
+    "lsm": 3.3,
     "heart": 2.94,           # patch 64 (96 does not fit 11 GB): 0.470 -> 0.63 it/s
     "wiresr": 11.7,          # patch 96, scale 2: 1.242 -> 1.66 it/s
     "fdat_rd_small": 14.6,   # patch 96, unshuffle: 1.555 -> 2.08 it/s
@@ -404,6 +409,11 @@ ARCH_BASE_VRAM = {
     # observed at batch 2 (1.37 / 1.82 GiB) and add typical training overhead.
     "ucan": 5.0,
     "ucan_l": 6.0,
+    # LSM estimates: extrapolate the activations to batch 4 from x2/64px
+    # generator peaks of ~0.63/2.04/2.70 GiB, keeping fixed buffers once.
+    "lsm_light": 2.4,
+    "lsm_s": 7.8,
+    "lsm": 10.3,
     "heart": 9.5,            # 9.51 GB at patch 64
     "wiresr": 4.4,           # 8.10 GB at patch 96
     "fdat_rd_small": 3.9,    # 7.25 GB at patch 96

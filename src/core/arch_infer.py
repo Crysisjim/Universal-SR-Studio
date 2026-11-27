@@ -24,10 +24,12 @@ else:
     from translations import script_tr as tr
 
 
+LSM_ARCHS = frozenset({"lsm_light", "lsm_s", "lsm"})
+
 #: Archs that take a single image. MoTSR is a video model (5 frames + recurrence) and
 #: only runs through Quick Upscale's sequence pipeline.
 IMAGE_ARCHS = {"heart", "nerve", "pulse", "wiresr", "fdat_rd", "dat_iln", "scunet_aaf6aa", "wsr",
-               "dual", "spanf3", "ucan", "ucan_l"}
+               "dual", "spanf3", "ucan", "ucan_l"} | LSM_ARCHS
 
 UCAN_SIGNATURE = (
     "rg_1.residual_group.attn1.relative_position_bias_table.weight",
@@ -40,8 +42,22 @@ UCAN_SIGNATURE = (
 SEQUENCE_ARCHS = {"motsr", "tfdat", "tfdatv2"}
 
 
+def detect_lsm(state_dict) -> str | None:
+    """Identify LSM even when only the key names are available."""
+    if not {"before_RG.1.weight", "layers.0.blocks.1.lru.lru_core.nu_log",
+            "layers.0.blocks.1.lru.lru_core.theta_log", "upsample.0.weight"} <= state_dict.keys():
+        return None
+    if "conv_last.weight" not in state_dict:
+        return "lsm_light"
+    # The published LSM 2x file has the same six-group layout as LSM-S.
+    return "lsm" if "layers.6.blocks.0.gamma" in state_dict else "lsm_s"
+
+
 def detect(state_dict) -> str | None:
     """Arch name if the key layout matches one handled here, else None."""
+    lsm_arch = detect_lsm(state_dict)
+    if lsm_arch:
+        return lsm_arch
     keys = state_dict.keys()
     # FDAT-RD before anything FDAT-like: its checkpoints also satisfy FDAT's detection.
     if ("groups.0.blocks.0.attn.rel_pos_bias" in state_dict
@@ -202,6 +218,59 @@ def ucan_kwargs(sd) -> dict:
         "group_ids": tuple(sorted(int(k.split(".")[0][3:]) for k in sd
                                   if re.fullmatch(r"rg_\d+\.esa\.conv1\.weight", k))),
     }
+def lsm_kwargs(sd) -> dict:
+    """Recover the reconstruction head and training-time buffer shapes."""
+    embed_dim, in_chans = map(int, sd["conv_first.weight"].shape[:2])
+    lightweight = "conv_last.weight" not in sd
+    if lightweight:
+        scale = math.isqrt(int(sd["upsample.0.weight"].shape[0]) // in_chans)
+    else:
+        num_feat = int(sd["conv_before_upsample.0.weight"].shape[0])
+        scale = 4 if "upsample.2.weight" in sd else math.isqrt(
+            int(sd["upsample.0.weight"].shape[0]) // num_feat
+        )
+
+    depths = {}
+    for key in sd:
+        match = re.fullmatch(r"layers\.(\d+)\.blocks\.\d+\.gamma", key)
+        if match:
+            group = int(match[1])
+            depths[group] = depths.get(group, 0) + 1
+    default_heads = 4 if lightweight else 5
+    num_heads = []
+    for group in sorted(depths):
+        branch_heads = int(sd[f"layers.{group}.blocks.0.attn.attns.0.pos.pos3.2.bias"].shape[0])
+        num_heads.append(default_heads if branch_heads == default_heads // 2 else 2 * branch_heads)
+
+    block = "layers.0.blocks.0."
+    branch = block + "attn.attns.0."
+    # For an h×w window, these two buffers have hw tokens and (2h-1)(2w-1) offsets.
+    area = int(sd[branch + "relative_position_index"].shape[0])
+    offsets = int(sd[branch + "rpe_biases"].shape[0])
+    side_sum = (4 * area + 1 - offsets) // 2
+    side_difference = math.isqrt(side_sum**2 - 4 * area)
+    split_size = [(side_sum - side_difference) // 2, (side_sum + side_difference) // 2]
+    mask = next((sd[key] for key in sd if key.endswith(".attn.attn_mask_0")), None)
+    img_size = math.isqrt(int(mask.shape[0]) * area) if mask is not None else 64
+
+    hidden_dim = int(sd[block + "mlp.fc1.weight"].shape[0])
+    mlp_ratio = hidden_dim / embed_dim
+    if int(mlp_ratio * embed_dim) < hidden_dim:
+        mlp_ratio = math.nextafter(mlp_ratio, math.inf)
+    lru = "layers.0.blocks.1."
+    kwargs = {
+        "scale": scale, "in_chans": in_chans, "embed_dim": embed_dim,
+        "depth": [depths[group] for group in sorted(depths)], "num_heads": num_heads,
+        "d_state": int(sd[lru + "lru.lru_core.nu_log"].shape[0]),
+        "num_tokens": int(sd[lru + "embedding.weight"].shape[0]),
+        "legacy_gamma_skip": lru + "lru.gamma_skip" in sd,
+        "mlp_ratio": mlp_ratio, "qkv_bias": block + "attn.qkv.bias" in sd,
+        "split_size": split_size, "img_size": img_size,
+        "resi_connection": "1conv" if "conv_after_body.weight" in sd else "3conv",
+    }
+    if not lightweight:
+        kwargs["num_feat"] = num_feat
+    return kwargs
 
 
 def motsr_kwargs(sd) -> dict:
@@ -494,6 +563,7 @@ def shapes_from_file(path: str) -> dict:
 
 _KWARGS = {"heart": "heart_kwargs", "nerve": "nerve_kwargs", "pulse": "pulse_kwargs",
            "ucan": "ucan_kwargs", "ucan_l": "ucan_kwargs",
+           **dict.fromkeys(LSM_ARCHS, "lsm_kwargs"),
            "motsr": "motsr_kwargs",
            "wiresr": "wiresr_kwargs", "tfdat": "tfdat_kwargs", "tfdatv2": "tfdatv2_kwargs",
            "fdat_rd": "fdat_rd_kwargs", "scunet_aaf6aa": "scunet_aaf6aa_kwargs",
@@ -518,6 +588,8 @@ def describe(path: str):
         return arch, pulse_kwargs(sd)
     if arch in ("ucan", "ucan_l"):
         return arch, ucan_kwargs(sd)
+    if arch in LSM_ARCHS:
+        return arch, lsm_kwargs(sd)
     if arch == "motsr":
         return arch, motsr_kwargs(sd)
     if arch == "wiresr":
@@ -614,6 +686,18 @@ def build(arch: str, state_dict):
         model = PULSE(in_ch=kw["in_ch"], out_ch=kw["out_ch"], dim=kw["dim"],
                       n_blocks=kw["n_blocks"], upscale=kw["scale"])
         model.load_state_dict(dict(state_dict), strict=True)
+        return model, kw["scale"], kw
+    if arch in LSM_ARCHS:
+        try:
+            import traiNNer.archs.lsm_arch as lsm_arch
+        except ModuleNotFoundError as error:
+            if error.name != "traiNNer.archs.lsm_arch":
+                raise
+            # The Converter also runs before a first training/inference injection.
+            from src.core.custom_archs import lsm_arch
+        kw = lsm_kwargs(state_dict)
+        model = getattr(lsm_arch, arch)(**kw)
+        model.load_state_dict(state_dict, strict=True)
         return model, kw["scale"], kw
     if arch in ("ucan", "ucan_l"):
         from importlib import import_module
