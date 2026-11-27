@@ -1369,6 +1369,41 @@ ENGINE_PATCHES: list[dict] = [
         ),
         "description": "DySample: Triton kernel only on sm_70+ (ptxas '.relaxed requires sm_70' on Pascal).",
     },
+    {
+        # OTF without AMP (fp32, the usual Pascal setup): memory_format is
+        # torch.preserve_format there, which Tensor.contiguous() rejects
+        # ("preserve memory format is unsupported by the contiguous operator").
+        "engine": "redux",
+        "path": "traiNNer/models/realesrgan_model.py",
+        "old": "            self.lq = self.lq.contiguous(memory_format=self.memory_format)\n",
+        "new": (
+            "            self.lq = self.lq.contiguous(\n"
+            "                memory_format=torch.contiguous_format\n"
+            "                if self.memory_format == torch.preserve_format\n"
+            "                else self.memory_format\n"
+            "            )  # USRS: contiguous() rejects preserve_format (OTF without AMP)\n"
+        ),
+        "description": "Redux OTF: LQ contiguous() crashed with preserve_format (OTF without AMP).",
+    },
+    {
+        # compile_losses (on by default upstream) goes through torch.compile/Inductor,
+        # which raises GPUTooOldForTriton below sm_70: Pascal keeps eager losses.
+        "engine": "redux",
+        "path": "traiNNer/models/sr_model.py",
+        "old": (
+            "                    self.opt.compile_losses\n"
+            "                    and isinstance(self.losses[label], COMPILED_BY_DEFAULT)\n"
+            '                    and self.device.type == "cuda"\n'
+        ),
+        "new": (
+            "                    self.opt.compile_losses\n"
+            "                    and isinstance(self.losses[label], COMPILED_BY_DEFAULT)\n"
+            '                    and self.device.type == "cuda"\n'
+            "                    # USRS: Inductor/Triton needs sm_70+ (GTX 10xx stays eager)\n"
+            "                    and torch.cuda.get_device_capability(self.device)[0] >= 7\n"
+        ),
+        "description": "compile_losses: skipped below sm_70 (Inductor GPUTooOldForTriton on Pascal).",
+    },
 ]
 
 
