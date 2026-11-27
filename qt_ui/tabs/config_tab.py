@@ -1539,6 +1539,15 @@ class ConfigTab(QWidget):
                     "Windows support) — only enable this on Linux."
                 ))
             v.addWidget(self.fields[k])
+        graph = QCheckBox(tr("Entraînement avec graphe CUDA", "CUDA graph training"))
+        graph.setToolTip(tr(
+            "TraiNNer-Redux enregistre le pas d’entraînement après le préchauffage. "
+            "Utilise davantage de VRAM. Le moteur indique si la configuration exige le mode standard.",
+            "TraiNNer-Redux records the training step after warmup. "
+            "Uses more VRAM. The engine reports when the configuration requires standard training.",
+        ))
+        self.fields["use_cuda_graph"] = graph
+        v.addWidget(graph)
         self._sync_bf16()
         gc = QHBoxLayout(); v.addLayout(gc)
         self.fields["grad_clip"] = QCheckBox("Gradient Clipping"); gc.addWidget(self.fields["grad_clip"])
@@ -2298,6 +2307,7 @@ class ConfigTab(QWidget):
 
     def _on_engine_change(self, *_):
         is_redux = "Redux" in self._engine()
+        self.fields["use_cuda_graph"].setVisible(is_redux)
         self.settings.set("engine", self._engine())
         try:
             from src.core.descriptions import get_arch_families
@@ -2555,6 +2565,7 @@ class ConfigTab(QWidget):
         specs = self._arch_fields(arch)
         for i, spec in enumerate(specs):
             label = spec.get("label", spec.get("key", "param"))
+            label = tr(label, spec.get("label_en", label))
             skey = spec.get("key", f"p{i}")
             key = "dyn_" + skey
             default = spec.get("default", "")

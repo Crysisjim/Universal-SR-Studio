@@ -239,6 +239,11 @@ class HistoryPage(QWidget):
 # ── Créateur LMDB ──────────────────────────────────────────────────────────────
 _LMDB_SCRIPT = '''import os, sys, cv2, lmdb
 src=r"{src}"; dst=r"{dst}"
+sys.stdout.reconfigure(encoding="utf-8")
+
+def script_tr(fr, en):
+    return en if os.environ.get("USRS_UI_LANG") == "en" else fr
+
 try:
     files=sorted(f for f in os.listdir(src) if f.lower().endswith((".png",".jpg",".jpeg",".webp",".bmp",".tif",".tiff")))
     # B48: the engines' LMDB readers encode keys as ASCII and key = file stem, so a
@@ -247,9 +252,15 @@ try:
     for f in files:
         k=os.path.splitext(f)[0]
         if not k.isascii():
-            skipped.append(f); print(f"SKIP:{{f}}:nom non ASCII (illisible par les lecteurs LMDB des moteurs)"); continue
+            skipped.append(f)
+            print(f"SKIP:{{f}}:" + script_tr("nom non ASCII (illisible par les lecteurs LMDB des moteurs)",
+                                             "non-ASCII name (unsupported by the engines' LMDB readers)"))
+            continue
         if k in seen:
-            skipped.append(f); print(f"SKIP:{{f}}:même nom que {{seen[k]}} (clé LMDB en double)"); continue
+            skipped.append(f)
+            print(f"SKIP:{{f}}:" + script_tr(f"même nom que {{seen[k]}} (clé LMDB en double)",
+                                             f"same stem as {{seen[k]}} (duplicate LMDB key)"))
+            continue
         seen[k]=f; keep.append(f)
     # map size from the data (PNG level 1 ~ 3x the source files), doubled on MapFullError.
     # A fixed 1 TB map made Windows size data.mdb at 1 TB, which the engines' readers
@@ -261,10 +272,11 @@ try:
         try:
             img=cv2.imread(os.path.join(src,f), cv2.IMREAD_UNCHANGED)
             if img is None:
-                raise ValueError("image illisible/corrompue (cv2.imread a retourné None)")
+                raise ValueError(script_tr("image illisible ou corrompue (cv2.imread a retourné None)",
+                                           "unreadable or corrupt image (cv2.imread returned None)"))
             ok,buf=cv2.imencode(".png",img,[cv2.IMWRITE_PNG_COMPRESSION,1])
             if not ok:
-                raise ValueError("échec encodage PNG")
+                raise ValueError(script_tr("échec de l’encodage PNG", "PNG encoding failed"))
             k=os.path.splitext(f)[0]
             while True:
                 try:
@@ -304,10 +316,10 @@ class LMDBPage(QWidget):
         v = QVBoxLayout(self); v.setContentsMargins(20, 20, 20, 20); v.setSpacing(8)
         t = QLabel(tr("Créateur LMDB", "LMDB Creator")); t.setObjectName("title"); v.addWidget(t)
         hint = QLabel(tr(
-            "NeoSR accepte GT et LQ en .lmdb pour l’entraînement apparié et la validation, et GT seul en OTF.\n"
-            "Avec traiNNer-redux (bb66bb8c), utilisez des dossiers d’images pour ces trois modes.",
-            "NeoSR accepts GT and LQ .lmdb for paired training and validation, and GT alone for OTF.\n"
-            "With traiNNer-redux (bb66bb8c), use image folders for all three modes.",
+            "TraiNNer-Redux et NeoSR acceptent une base .lmdb par dossier GT et LQ en mode apparié "
+            "et en validation, et une base GT pour l’entraînement OTF.",
+            "TraiNNer-Redux and NeoSR accept one .lmdb per GT and LQ folder for paired training "
+            "and validation, and one GT database for OTF training.",
         ))
         hint.setWordWrap(True)
         v.addWidget(hint)

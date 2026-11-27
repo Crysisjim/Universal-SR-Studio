@@ -481,6 +481,19 @@ def _export_image_onnx(model, scale, hints, base, out_dir, opts, precision, opse
             dummy = torch.randn(1, 3, h, w, device=dev)
             _export_graph(model, dummy, path, precision, opts, opset_version=opset, dynamo=False,
                           input_names=["input"], output_names=["output"], dynamic_axes=None if fixed_shape else axes)
+            if fixed_shape:
+                import onnx
+
+                exported = onnx.load(path, load_external_data=False)
+                if len(exported.graph.output) == 1:
+                    dims = exported.graph.output[0].type.tensor_type.shape.dim
+                    if any(not dim.HasField("dim_value") for dim in dims):
+                        # A traced crop (for example SPANF3) can leave symbolic output
+                        # axes even with fixed input. ORT CUDA Graph needs both fixed.
+                        actual_shape = model(dummy).shape
+                        for dim, size in zip(dims, actual_shape, strict=True):
+                            dim.dim_value = int(size)
+                        onnx.save_model(exported, path)
         return path
 
     try:

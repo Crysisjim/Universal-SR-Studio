@@ -1131,6 +1131,56 @@ ENGINE_PATCHES: list[dict] = [
     # `getattr(net, "ema_model", net)` before checking
     # `actual_net.__class__.__name__ in ("MambaIR", "MambaIRv2")`.
     {
+        "engine": "neosr",
+        "path": "neosr/data/__init__.py",
+        "old": '            "prefetch_factor": 8,\n',
+        "new": '            "prefetch_factor": 8 if num_workers > 0 else None,\n',
+        "description": (
+            "DataLoader NeoSR : active le prefetch uniquement avec des workers.",
+            "NeoSR DataLoader: enable prefetch only with multiprocessing workers.",
+        ),
+    },
+    {
+        "engine": "neosr",
+        "path": "neosr/models/image.py",
+        "old": (
+            "        if with_metrics:\n"
+            "            for metric in self.metric_results:\n"
+            "                self.metric_results[metric] = self.metric_results[metric] / _idx + 1  # type: ignore[reportPossiblyUnboundVariable]\n"
+        ),
+        "new": (
+            "        if with_metrics and len(dataloader):\n"
+            "            for metric in self.metric_results:\n"
+            "                self.metric_results[metric] /= len(dataloader)\n"
+        ),
+        "description": (
+            "Validation NeoSR : divise les mesures par le nombre d’images.",
+            "NeoSR validation: divide metric totals by the image count.",
+        ),
+    },
+    {
+        "engine": "neosr",
+        "path": "train.py",
+        "old": '                            opt["datasets"]["val"].get("save_img", True),\n',
+        "new": (
+            '                            opt["datasets"]["val"].get("save_img", opt["val"].get("save_img", True)),\n'
+        ),
+        "description": (
+            "Validation NeoSR : respecte l’option globale de sauvegarde des images.",
+            "NeoSR validation: honour the global save-images option.",
+        ),
+    },
+    {
+        "engine": "neosr",
+        "path": "train.py",
+        "old": '                int(current_iter / accumulate),\n',
+        "new": '                min(current_iter, total_iters) // accumulate,\n',
+        "description": (
+            "Validation finale NeoSR : affiche la dernière itération entraînée.",
+            "NeoSR final validation: report the last completed iteration.",
+        ),
+    },
+    {
         # NeoSR Soft Stop: its train loop only saves on KeyboardInterrupt (Ctrl+C). The app
         # stops a run with the USS_STOP_FILE sentinel + CTRL_BREAK, which NeoSR handled
         # neither: after 120 s the app killed it WITHOUT saving. Poll the sentinel once per

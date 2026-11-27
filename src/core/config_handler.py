@@ -115,7 +115,7 @@ _ARCHS_NO_CHANNELS = {
 _REDUX_SECTIONS = [
     ("Général", ["name", "scale", "num_gpu", "manual_seed", "deterministic", "queue_size"]),
     ("Performance / AMP", ["use_amp", "amp_bf16", "use_channels_last", "fast_matmul",
-                            "use_compile", "compile_mode"]),
+                            "use_compile", "compile_mode", "use_cuda_graph"]),
     ("Dégradations — Activation", ["high_order_degradation", "lq_usm", "lq_usm_radius_range",
                                     "thicklines_prob"]),
     ("Dégradations OTF — Stage 1", ["blur_prob", "blur_kernel_size", "kernel_list", "kernel_prob",
@@ -442,6 +442,7 @@ class ConfigHandler:
         flat["bfloat16"] = str(cfg.get("bfloat16", False)).lower()
         flat["fast_matmul"] = str(cfg.get("fast_matmul", False)).lower()
         flat["compile"] = str(cfg.get("compile", False)).lower()
+        flat["use_cuda_graph"] = str(cfg.get("use_cuda_graph", False)).lower()
         # manual_seed → dérive aussi l'état du checkbox "deterministic" dans l'UI
         # NeoSR : manual_seed absent/None/0 = non-déterministe; toute autre valeur = déterministe
         # Redux : champ "deterministic" explicite dans le YAML (lu plus bas)
@@ -1114,6 +1115,11 @@ class ConfigHandler:
                 "num_gpu": (lambda v: int(v) if v.strip().isdigit() else "auto")(str(data.get("num_gpu", "auto"))),
                 "deterministic": safe_bool("deterministic", False),
             }
+            seed = safe_num("manual_seed", 0, int)
+            if seed > 0:
+                config["manual_seed"] = seed
+            if safe_bool("use_cuda_graph", False):
+                config["use_cuda_graph"] = True
 
             if is_otf:
                 _is_bicubic_mode = _ds_mode == "bicubic"

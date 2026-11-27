@@ -106,9 +106,9 @@ def _aida64_detected() -> bool:
     try:
         import subprocess
         r = subprocess.run(["tasklist", "/FI", "IMAGENAME eq aida64.exe"],
-                           capture_output=True, text=True,
+                           capture_output=True,
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        return "aida64.exe" in (r.stdout or "").lower()
+        return r.returncode == 0 and b"aida64.exe" in r.stdout.lower()
     except Exception:
         return False
 

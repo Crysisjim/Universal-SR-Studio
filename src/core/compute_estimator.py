@@ -667,6 +667,16 @@ except ImportError:
 # Measured speeds: fixed time per iteration (data, optimizer, OTF) — the fastest archs
 # run at ~22 it/s (0.045 s), so the fixed share is small.
 MEASURED_T_FIX = 0.03
+# GTX 1080 Ti paired L1 runs on Redux 2.6.1. Each tuple contains the largest
+# measured LQ patch, fixed and pixel-dependent seconds, and fixed and
+# pixel-dependent GiB. Pixel work is relative to batch 2 / LQ 64.
+PAIRED_L1_2X_PROFILE = {
+    "lsm_light": (64, 0.182, 0.081, 0.194, 1.566),
+    "spanv2": (64, 0.0141, 0.0097, 0.023, 0.137),
+    "dwmamba": (64, 0.106, 0.0415, 0.053, 0.537),
+    "pulse": (64, 0.024, 0.0, 0.0, 0.33),
+    "fdat_rd3_small": (120, 0.109, 0.0059, 0.057, 0.463),
+}
 # Real-CUGAN fast: pixel-unshuffle on the input, the UNets run at half the LQ size, so
 # about 1/4 of the generator work of the measured (non-fast) run. Real run 2026-11-10
 # (GTX 1080 Ti, batch 8, LQ 128, 2x): 4.1 it/s PSNR phase, 1.32 it/s GAN phase.
@@ -976,10 +986,21 @@ def estimate_training_time(
     bf = batch_size / 4.0
     a = str(architecture).lower()
     gpu_time = 0.18 / max(0.01, base_itps)  # bench GPU (1080 Ti) -> this GPU
+    profile = PAIRED_L1_2X_PROFILE.get(a)
+    if not (profile and scale == 2 and not use_amp and not otf and not discs
+            and not use_checkpoint and 1 <= batch_size <= 2 and 8 <= patch_size <= profile[0]
+            and _loss_names(losses or ()) == {"l1loss"}):
+        profile = None
     _, loss_sec = _losses_cost(a, losses, bf, patch_size, scale)
     _, disc_sec = _discs_cost(discs, bf, patch_size, scale)
     ldl = _ldl_change(a, losses)
-    if a in FDAT_RD_GEN:
+    if profile:
+        _, fixed_seconds, work_seconds, fixed_gb, work_gb = profile
+        patch = _gen_patch(a, patch_size, scale, unshuffle_mod)
+        work = (batch_size / 2.0) * (patch / 64.0) ** 2
+        estimated_itps = accum_factor / ((fixed_seconds + work_seconds * work) * gpu_time)
+        vram_gb = round(max(0.3, fixed_gb + work_gb * work), 2)
+    elif a in FDAT_RD_GEN:
         # Measured time model: fixed + generator (padded patch) + losses (HR pixels).
         eff = _gen_patch(a, patch_size, scale, unshuffle_mod)
         hr = max(8, patch_size) * max(1, scale)
@@ -1022,7 +1043,7 @@ def estimate_training_time(
         t_gen = t * 0.5
         t += (loss_sec + disc_sec) * BENCH_TO_REAL_TIME * gpu_time + ldl * 0.3 * t_gen
         estimated_itps = accum_factor / max(1e-4, t)
-    if not otf:
+    if not otf and not profile:
         estimated_itps *= PAIRED_SPEED
     estimated_itps = max(0.001, estimated_itps)
 
@@ -1057,11 +1078,12 @@ def estimate_training_time(
     if base_itps == 0.15:  # Fallback was used
         confidence = "low"
 
-    vram_gb = estimate_vram(architecture, batch_size, patch_size, use_amp=use_amp,
-                            losses=losses, discs=discs, use_checkpoint=use_checkpoint,
-                            scale=scale, unshuffle_mod=unshuffle_mod)
-    if not otf:
-        vram_gb = round(max(0.3, vram_gb - PAIRED_VRAM_SAVING_GB), 2)
+    if not profile:
+        vram_gb = estimate_vram(architecture, batch_size, patch_size, use_amp=use_amp,
+                                losses=losses, discs=discs, use_checkpoint=use_checkpoint,
+                                scale=scale, unshuffle_mod=unshuffle_mod)
+        if not otf:
+            vram_gb = round(max(0.3, vram_gb - PAIRED_VRAM_SAVING_GB), 2)
 
     return {
         "estimated_seconds": total_seconds,

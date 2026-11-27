@@ -125,10 +125,8 @@ TOOLTIPS = {
         "  [i] Dans le papier, le meilleur résultat vient de faire tourner CE discriminateur EN PLUS "
         "d'un discriminateur spatial classique (ex: VGG-Style) en même temps, avec les deux losses "
         "combinées — PAS à la place d'un discriminateur spatial.\n"
-        "  ⚠ LIMITE : Universal SR Studio / traiNNer-redux ne supportent qu'UN SEUL network_d à la "
-        "fois pour l'instant. Ce choix l'utilise donc SEUL, ce qui est un setup plus faible que le "
-        "duo décrit par le papier — à considérer comme une alternative expérimentale au VGG-Style "
-        "classique, pas comme une reproduction complète du papier.\n\n"
+        "  Dans TraiNNer-Redux, activez le deuxième discriminateur (D2) pour combiner "
+        "les branches spatiale et spectrale.\n\n"
         "* NeXtSRGAN : Discriminateur \"ConvNeXt-based\" du papier NeXtSRGAN (The Visual Computer, "
         "2024, doi.org/10.1007/s00371-024-03797-2, repo TensorFlow officiel PomKlementieff/NeXtSRGAN). "
         "  ⚠ HONNÊTETÉ ARCHI : le code TF réel (function DiscriminatorVGG128, vérifié directement "
@@ -699,10 +697,8 @@ TOOLTIPS_EN = {
         "  [i] In the paper, the best results come from running THIS discriminator IN ADDITION TO a "
         "normal spatial discriminator (e.g. VGG-Style) at the same time, with both losses combined — "
         "NOT as a replacement for a spatial discriminator.\n"
-        "  ⚠ LIMITATION: Universal SR Studio / traiNNer-redux currently only support a SINGLE "
-        "network_d at a time. Selecting this uses it ALONE, which is a weaker setup than the paper's "
-        "dual-discriminator recipe — treat it as an experimental alternative to classic VGG-Style, "
-        "not a full reproduction of the paper.\n\n"
+        "  In TraiNNer-Redux, enable the second discriminator (D2) to combine "
+        "the spatial and spectral branches.\n\n"
         "* NeXtSRGAN: \"ConvNeXt-based\" discriminator from the NeXtSRGAN paper (The Visual Computer, "
         "2024, doi.org/10.1007/s00371-024-03797-2, official TensorFlow repo PomKlementieff/NeXtSRGAN). "
         "  ⚠ ARCHITECTURE HONESTY: the actual TF code (function DiscriminatorVGG128, verified directly "
@@ -1999,7 +1995,7 @@ REDUX_ARCH_FAMILIES = {
     "✨ Recommandé": ["span_s", "artcnn_r16f96", "lkfmixer_t", "swinir_s", "seemore_t", "compact", "realplksr", "omnisr"],
     "🚀 Léger / Rapide": [
         "compact", "ultracompact", "superultracompact",
-        "span", "span_s", "spanv2", "spanv2_f48", "spanf", "spanplus", "spanplus_s", "spanplus_st", "spanplus_sts",
+        "span", "span_s", "spanv2", "spanv2_f48", "spanf", "spanf3", "spanplus", "spanplus_s", "spanplus_st", "spanplus_sts",
         "rtmosr", "rtmosr_l", "rtmosr_ul", "mosr_t", "mosrv2",
         "artcnn_r16f96", "artcnn_r8f64", "artcnn_r8f48", "artcnn_r3f24",
         "esrgan_lite", "safmn", "sebica", "sebica_mini", "lmlt_tiny", "man_tiny",
@@ -2551,9 +2547,10 @@ REDUX_ARCH_FIELDS = {
     ],
     # ── MoTSR (xyether, MIT) — vidéo 2x, 5 frames + retours récurrents ──────────────
     "motsr": [
-        {"label": "Étape", "key": "stage", "default": "joint", "type": "combobox",
+        {"label": "Étape", "label_en": "Stage", "key": "stage", "default": "joint", "type": "combobox",
          "choices": ["joint", "partial", "bootstrap"], "tip_key": "motsr_stage"},
-        {"label": "Blocs dégelés", "key": "unfreeze_last_blocks", "default": 6, "tip_key": "motsr_unfreeze"},
+        {"label": "Blocs dégelés", "label_en": "Unfrozen Blocks", "key": "unfreeze_last_blocks",
+         "default": 6, "tip_key": "motsr_unfreeze"},
         {"label": "Dim", "key": "dim", "default": 64, "tip_key": "motsr_dim"},
         {"label": "N Blocks", "key": "n_block", "default": 24, "tip_key": "motsr_n_block"},
         {"label": "Temporal Dim", "key": "temporal_dim", "default": 32, "tip_key": "motsr_temporal_dim"},
