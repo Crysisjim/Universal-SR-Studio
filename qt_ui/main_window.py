@@ -1,5 +1,5 @@
 """
-main_window.py — PySide6 main window (v2.6.0).
+main_window.py — PySide6 main window (v2.6.1).
 
 Goal of this skeleton:
   * prove the Qt shell is smooth (native rendering — no per-widget redraw lag,
@@ -42,7 +42,8 @@ class MainWindow(QMainWindow):
         except (TypeError, ValueError):
             self._scale = 1.0
 
-        self.setWindowTitle("Universal SR Studio  (Qt — v2.6.0)")
+        from src.core.app_version import APP_VERSION
+        self.setWindowTitle(f"Universal SR Studio  (Qt — v{APP_VERSION})")
         # Restore the last window geometry (size + position); fall back to the CTk default.
         _geo = settings.get("qt_win_geometry", "")
         if _geo:
@@ -105,6 +106,91 @@ class MainWindow(QMainWindow):
         except Exception:
             _fresh = False
         self._select(self._settings_index if _fresh else 0)
+        # v2.6.1: GitHub release check + engine migration check (background thread)
+        from PySide6.QtCore import QTimer
+        QTimer.singleShot(2500, self._start_update_checks)
+
+    # ── startup checks: app update + engine migration ─────────────────────
+    def _start_update_checks(self):
+        from PySide6.QtCore import QThread, Signal
+        import time as _time
+        # GitHub check per the Settings choice (on/off + frequency); the engine
+        # migration check below always runs (training would crash without it).
+        _do_check = self.settings.get("update_check", "true") == "true"
+        if _do_check:
+            _period = {"startup": 0, "daily": 86400, "weekly": 7 * 86400,
+                       "monthly": 30 * 86400}.get(self.settings.get("update_check_freq", "weekly"), 7 * 86400)
+            try:
+                _last = int(self.settings.get("update_last_check", "0") or 0)
+            except (TypeError, ValueError):
+                _last = 0
+            _do_check = _time.time() - _last >= _period
+        if _do_check:
+            self.settings.set("update_last_check", str(int(_time.time())))
+
+        class _Worker(QThread):
+            done = Signal(object, object)
+
+            def run(self):
+                from src.core import app_version as av
+                try:
+                    rel = av.newer_release() if _do_check else None
+                except Exception:
+                    rel = None
+                try:
+                    why = av.redux_upgrade_reasons()
+                except Exception:
+                    why = []
+                self.done.emit(rel, why)
+
+        self._upd_worker = _Worker(self)
+        self._upd_worker.done.connect(self._on_update_checks)
+        self._upd_worker.start()
+
+    def _on_update_checks(self, rel, why):
+        from PySide6.QtWidgets import QMessageBox
+        if why:
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Warning)
+            box.setWindowTitle(tr("Mise à jour du moteur requise", "Engine update required"))
+            box.setText(tr(
+                "Cette version de l'app utilise un nouveau moteur traiNNer-redux (PyTorch 2.14 + Triton).\n\n"
+                "Ton installation actuelle : " + " ; ".join(why) + ".\n\n"
+                "La mise à jour récupère le moteur testé, PyTorch et Triton (~2,5 Go). "
+                "Datasets, expériences et modèles ne sont pas touchés.\n"
+                "Sans elle, les entraînements TraiNNer-Redux restent bloqués.",
+                "This app version uses a new traiNNer-redux engine (PyTorch 2.14 + Triton).\n\n"
+                "Your current install: " + "; ".join(why) + ".\n\n"
+                "The update fetches the tested engine, PyTorch and Triton (~2.5 GB). "
+                "Datasets, experiments and models are kept.\n"
+                "Without it, TraiNNer-Redux training stays blocked."))
+            go = box.addButton(tr("Mettre à jour maintenant", "Update now"), QMessageBox.AcceptRole)
+            box.addButton(tr("Plus tard", "Later"), QMessageBox.RejectRole)
+            box.exec()
+            if box.clickedButton() is go:
+                self._select(self._settings_index)
+                page = self.stack.widget(self._settings_index)
+                if hasattr(page, "_install"):
+                    from src.core import engine_paths as ep
+                    page._install("TraiNNer-Redux", ep.redux_path())
+        if rel and str(self.settings.get("update_ignore_version", "") or "") != rel["version"]:
+            from src.core.app_version import APP_VERSION
+            box = QMessageBox(self)
+            box.setIcon(QMessageBox.Information)
+            box.setWindowTitle(tr("Mise à jour disponible", "Update available"))
+            box.setText(tr(
+                f"Universal SR Studio {rel['version']} est disponible (tu as la {APP_VERSION}).",
+                f"Universal SR Studio {rel['version']} is available (you have {APP_VERSION})."))
+            dl = box.addButton(tr("Voir la release", "Open the release"), QMessageBox.AcceptRole)
+            skip = box.addButton(tr("Ignorer cette version", "Skip this version"), QMessageBox.DestructiveRole)
+            box.addButton(tr("Plus tard", "Later"), QMessageBox.RejectRole)
+            box.exec()
+            if box.clickedButton() is dl:
+                from PySide6.QtGui import QDesktopServices
+                from PySide6.QtCore import QUrl
+                QDesktopServices.openUrl(QUrl(rel["url"]))
+            elif box.clickedButton() is skip:
+                self.settings.set("update_ignore_version", rel["version"])
 
     # ── theming controller (used by the Settings tab) ────────────────────────
     def accent(self) -> str:

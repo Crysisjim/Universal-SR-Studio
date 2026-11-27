@@ -1401,8 +1401,32 @@ class TrainingRunner:
                 pass
             return
 
-        # Auto-patch check_dependencies.py for traiNNer-redux (false PyTorch version error)
+        # v2.6.1: an engine / venv installed by v2.6.0 (old engine, torch 2.7, no triton)
+        # would crash mid-run with the master-anchored patches: stop here with the fix.
         _wd_lower = script_path.replace("\\", "/").lower()
+        if "trainner" in _wd_lower or "redux" in _wd_lower:
+            try:
+                from src.core.app_version import redux_upgrade_reasons
+                _why = redux_upgrade_reasons(os.path.dirname(script_path), python_path, _t)
+            except Exception:
+                _why = []
+            if _why:
+                log_callback(_t(
+                    "[ERREUR] Mise à jour du moteur requise pour cette version de l'app : "
+                    + " ; ".join(_why) + ".\n"
+                    "         Réglages → Moteurs → Installer / Mettre à jour TraiNNer-Redux "
+                    "(datasets, expériences et modèles ne sont pas touchés).\n",
+                    "[ERROR] Engine update required for this app version: "
+                    + "; ".join(_why) + ".\n"
+                    "         Settings → Engines → Install / Update TraiNNer-Redux "
+                    "(datasets, experiments and models are kept).\n"))
+                try:
+                    on_finish_callback(1)
+                except Exception:
+                    pass
+                return
+
+        # Auto-patch check_dependencies.py for traiNNer-redux (false PyTorch version error)
         if "trainner" in _wd_lower or "redux" in _wd_lower:
             self._patch_check_dependencies(script_path, log_callback)
             self._patch_copy_opt_file_encoding(script_path, log_callback)

@@ -809,6 +809,31 @@ class SettingsTab(QWidget):
         lh.addWidget(QLabel(tr("(redémarrage pour tout appliquer)", "(restart to fully apply)")))
         lh.addStretch(1); v.addWidget(lb)
 
+        # App update check (GitHub releases). The engine migration check always runs.
+        ub = QGroupBox(tr("Mises à jour de l'app", "App updates")); uh = QHBoxLayout(ub)
+        self.upd_on = QCheckBox(tr("Vérifier les mises à jour", "Check for updates"))
+        self.upd_on.setChecked(self.settings.get("update_check", "true") == "true")
+        self.upd_on.stateChanged.connect(lambda: (
+            self.settings.set("update_check", "true" if self.upd_on.isChecked() else "false"),
+            self.upd_freq.setEnabled(self.upd_on.isChecked())))
+        uh.addWidget(self.upd_on)
+        self.upd_freq = QComboBox(); self.upd_freq.setFixedWidth(170)
+        for key, label in (("startup", tr("À chaque démarrage", "At every start")),
+                           ("daily", tr("1 fois par jour", "Once a day")),
+                           ("weekly", tr("1 fois par semaine", "Once a week")),
+                           ("monthly", tr("1 fois par mois", "Once a month"))):
+            self.upd_freq.addItem(label, key)
+        _fi = self.upd_freq.findData(self.settings.get("update_check_freq", "weekly"))
+        self.upd_freq.setCurrentIndex(_fi if _fi >= 0 else 2)
+        self.upd_freq.currentIndexChanged.connect(
+            lambda _=0: self.settings.set("update_check_freq", self.upd_freq.currentData()))
+        self.upd_freq.setEnabled(self.upd_on.isChecked())
+        uh.addWidget(self.upd_freq)
+        upd_now = QPushButton(tr("Vérifier maintenant", "Check now"))
+        upd_now.clicked.connect(self._check_app_update_now)
+        uh.addWidget(upd_now)
+        uh.addStretch(1); v.addWidget(ub)
+
         nb = QGroupBox(tr("Notifications Windows 11", "Windows 11 notifications")); nv = QVBoxLayout(nb)
         self.notif = {}
         for key, label in _NOTIF:
@@ -852,6 +877,30 @@ class SettingsTab(QWidget):
         v.addWidget(eb)
         v.addStretch(1)
         return self._scroll(inner)
+
+    def _check_app_update_now(self):
+        from src.core import app_version as av
+        from PySide6.QtWidgets import QApplication
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            rel = av.latest_release()
+        finally:
+            QApplication.restoreOverrideCursor()
+        self.settings.set("update_last_check", str(int(__import__("time").time())))
+        if rel is None:
+            QMessageBox.warning(self, tr("Mises à jour", "Updates"),
+                                tr("Impossible de joindre GitHub.", "Could not reach GitHub."))
+        elif av._ver_tuple(rel["version"]) > av._ver_tuple(av.APP_VERSION):
+            if QMessageBox.question(self, tr("Mise à jour disponible", "Update available"), tr(
+                    f"Universal SR Studio {rel['version']} est disponible (tu as la {av.APP_VERSION}).\nOuvrir la page de la release ?",
+                    f"Universal SR Studio {rel['version']} is available (you have {av.APP_VERSION}).\nOpen the release page?")) == QMessageBox.Yes:
+                from PySide6.QtGui import QDesktopServices
+                from PySide6.QtCore import QUrl
+                QDesktopServices.openUrl(QUrl(rel["url"]))
+        else:
+            QMessageBox.information(self, tr("Mises à jour", "Updates"), tr(
+                f"Tu as la dernière version ({av.APP_VERSION}).",
+                f"You have the latest version ({av.APP_VERSION})."))
 
     def _on_subtab_changed(self, idx):
         """Plays about.WAV when the À Propos sub-tab is opened — CTk bound this to

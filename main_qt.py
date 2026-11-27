@@ -1,5 +1,5 @@
 """
-main_qt.py — entry point for the PySide6 Qt rewrite preview (v2.6.0).
+main_qt.py — entry point for the PySide6 Qt rewrite preview (v2.6.1).
 
 Run:  python main_qt.py
 This is a parallel, non-destructive shell next to the CustomTkinter app (main.py).
