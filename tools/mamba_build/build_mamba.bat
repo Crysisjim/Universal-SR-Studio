@@ -9,7 +9,7 @@ set "PATH=%CUDA_HOME%\bin;%PATH%"
 set "DISTUTILS_USE_SDK=1"
 set "MAMBA_FORCE_BUILD=TRUE"
 set "MAX_JOBS=12"
-set "PY=%USERPROFILE%\USRS\runtimes\.venv\Scripts\python.exe"
+if not defined PY set "PY=%USERPROFILE%\USRS\runtimes\.venv\Scripts\python.exe"
 "%PY%" -c "import sys, torch; print('EXE:', sys.executable, 'torch', torch.__version__)"
 cd /d "%~dp0mamba_src"
 rem Stale objects survive a setup.py change (gencode list...): "build_mamba.bat clean" after one.

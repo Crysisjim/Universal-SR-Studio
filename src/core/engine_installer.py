@@ -157,7 +157,7 @@ def _ensure_python_dev_files(portable_py, venv_dir, bundled_dir):
         venv_dir = Path(venv_dir)
         portable_dir = Path(portable_py).parent if portable_py else None
         include_dirs = [venv_dir / "Include", venv_dir / "Scripts" / "Include"]
-        lib_dirs = [venv_dir / "libs"]
+        lib_dirs = [venv_dir / "libs", venv_dir / "Scripts" / "libs"]
         if portable_dir is not None:
             include_dirs.insert(0, portable_dir / "include")
             lib_dirs.insert(0, portable_dir / "libs")
