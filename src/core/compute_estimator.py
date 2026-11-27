@@ -151,7 +151,7 @@ ARCH_MULTIPLIER = {
     "swin2sr_s": 0.55,
     "swin2sr_m": 0.40,
     "swin2sr_l": 0.25,
-    "flexnet": 0.0,        # CRASHES on Pascal + PyTorch 2.7 — incompatible
+    "flexnet": 0.0,        # Historical benchmark: crashed on Pascal with PyTorch 2.7
     "srformer_light": 0.0, # idem
     "dat_s": 0.28,
     "dat_light": 0.50,
@@ -1120,49 +1120,35 @@ def get_pytorch_recommendation(gpu_name: str = None) -> dict:
 
     sm     = info["sm"]        # compute capability as int (e.g. 120, 89, 61)
     driver = info["driver"]    # driver version as float (e.g. 572.83), 0.0 = unknown
-    gn     = gpu_name or ""
-    driver_warning = ""
+    gn     = (gpu_name or "").upper()
+    tv, vv = "2.14.1", "0.29.1"
+    ctag = "cu126"
+    cuda_version, min_driver = "12.6", 528.33
+    compile_limit = _t("torch.compile requiert Triton et les fichiers de développement CPython sous Windows",
+                       "torch.compile requires Triton and CPython development files on Windows")
 
     # ── Select wheel tag ──────────────────────────────────────────────────────
     # Primary: use sm (compute capability). Fallback to name patterns when sm==0.
 
-    # Min driver versions required (Windows) for each CUDA runtime:
-    #   cu128 (CUDA 12.8): driver >= 570.xx  — Blackwell native (sm_120+)
-    #   cu126 (CUDA 12.6): driver >= 527.41  — Maxwell through Hopper
-    #   cu118 (CUDA 11.8): driver >= 452.39  — older Pascal / Kepler
-
     # --- Blackwell sm_100+ (B100/B200 = sm_100, RTX 50xx / RTX PRO = sm_120) ---
-    # torch 2.7.0+cu128 is the first build with Blackwell kernels; cu126 has none.
-    if sm >= 100 or (sm == 0 and any(p in gn for p in ["RTX 50", "RTX 60", "RTX PRO", "B100", "B200"])):
+    if sm >= 100 or (sm == 0 and any(p in gn for p in ["RTX 50", "RTX 60", "RTX PRO", "B100", "B200", "B300"])):
         gen = "Blackwell"
         has_tc = True
-        tv = "2.7.0"; vv = "0.22.0"; ctag = "cu128"; min_tv = "2.7.0"
+        ctag = "cu130"
+        cuda_version, min_driver = "13.0", 580
         features = [_t("BF16 Tensor Cores (natif)", "BF16 Tensor Cores (native)"),
                     "FP16 AMP", "TF32 (fast_matmul)", "FP8 (Blackwell)"]
-        limits = [_t("torch.compile requiert WSL2 sur Windows",
-                     "torch.compile requires WSL2 on Windows")]
-        note = _t("GPU Blackwell — PyTorch 2.7 + CUDA 12.8 requis (sm_120)",
-                  "Blackwell GPU — PyTorch 2.7 + CUDA 12.8 required (sm_120)")
-        upgrade_reason = _t("cu128 requis pour support natif Blackwell",
-                             "cu128 required for native Blackwell support")
-        if driver > 0 and driver < 570:
-            driver_warning = _t(
-                f"Driver NVIDIA {driver:.0f} détecté. CUDA 12.8 (cu128) nécessite driver ≥ 570. "
-                "Mettre à jour le driver NVIDIA.",
-                f"NVIDIA driver {driver:.0f} detected. CUDA 12.8 (cu128) requires driver ≥ 570. "
-                "Update your NVIDIA driver.")
+        limits = [compile_limit]
+        upgrade_reason = _t("cu130 requis pour le support natif de Blackwell",
+                             "cu130 required for native Blackwell support")
 
     # --- Hopper sm_90 (H100, H200…) ---
     elif sm == 90 or (sm == 0 and any(p in gn for p in ["H100", "H200", "H800"])):
         gen = "Hopper"
         has_tc = True
-        tv = "2.7.0"; vv = "0.22.0"; ctag = "cu126"; min_tv = "2.5.0"
         features = [_t("BF16 Tensor Cores (natif)", "BF16 Tensor Cores (native)"),
                     "FP16 AMP", "TF32 (fast_matmul)", "FP8"]
-        limits = [_t("torch.compile requiert WSL2 sur Windows",
-                     "torch.compile requires WSL2 on Windows")]
-        note = _t("GPU Hopper — PyTorch 2.7 + CUDA 12.6 recommande",
-                  "Hopper GPU — PyTorch 2.7 + CUDA 12.6 recommended")
+        limits = [compile_limit]
         upgrade_reason = _t("Mettre a jour pour BF16 / TF32 / FP8 optimaux",
                              "Update for optimal BF16 / TF32 / FP8")
 
@@ -1170,13 +1156,9 @@ def get_pytorch_recommendation(gpu_name: str = None) -> dict:
     elif sm == 89 or (sm == 0 and any(p in gn for p in ["RTX 40", "L4", "L40"])):
         gen = "Ada Lovelace"
         has_tc = True
-        tv = "2.7.0"; vv = "0.22.0"; ctag = "cu126"; min_tv = "2.5.0"
         features = [_t("BF16 Tensor Cores (natif)", "BF16 Tensor Cores (native)"),
                     "FP16 AMP", "TF32 (fast_matmul)", "FP8 (Ada)"]
-        limits = [_t("torch.compile requiert WSL2 sur Windows",
-                     "torch.compile requires WSL2 on Windows")]
-        note = _t("GPU Ada Lovelace — PyTorch 2.7 + CUDA 12.6 recommande",
-                  "Ada Lovelace GPU — PyTorch 2.7 + CUDA 12.6 recommended")
+        limits = [compile_limit]
         upgrade_reason = _t("Mettre a jour pour BF16 / TF32 / FP8 optimaux",
                              "Update for optimal BF16 / TF32 / FP8")
 
@@ -1184,17 +1166,9 @@ def get_pytorch_recommendation(gpu_name: str = None) -> dict:
     elif sm in range(80, 89) or (sm == 0 and any(p in gn for p in ["RTX 30", "A100", "A10G", "A40", "A30"])):
         gen = "Ampere"
         has_tc = True
-        tv = "2.7.0"; vv = "0.22.0"; ctag = "cu126"; min_tv = "2.5.0"
         features = [_t("BF16 Tensor Cores (natif)", "BF16 Tensor Cores (native)"),
                     "FP16 AMP", "TF32 (fast_matmul)"]
-        limits = [
-            _t("torch.compile requiert WSL2 sur Windows",
-               "torch.compile requires WSL2 on Windows"),
-            _t("fast_matmul (TF32) : verifier que traiNNer-redux utilise API PyTorch ≥2.7",
-               "fast_matmul (TF32): verify traiNNer-redux uses PyTorch ≥2.7 API"),
-        ]
-        note = _t("GPU Ampere — PyTorch 2.7 + CUDA 12.6 recommande",
-                  "Ampere GPU — PyTorch 2.7 + CUDA 12.6 recommended")
+        limits = [compile_limit]
         upgrade_reason = _t("Mettre a jour pour BF16 / TF32 optimaux",
                              "Update for optimal BF16 / TF32")
 
@@ -1202,36 +1176,20 @@ def get_pytorch_recommendation(gpu_name: str = None) -> dict:
     elif sm == 75 or (sm == 0 and any(p in gn for p in ["RTX 20", "GTX 16"])):
         gen = "Turing"
         has_tc = True
-        tv = "2.7.0"; vv = "0.22.0"; ctag = "cu126"; min_tv = "2.3.0"
         features = ["FP16 AMP", "Tensor Cores (FP16/INT8)"]
         limits = [
             _t("BF16 : support partiel sur Turing (pas natif)",
                "BF16: partial support on Turing (not native)"),
             _t("TF32 non supporte sur Turing", "TF32 not supported on Turing"),
-            _t("torch.compile requiert WSL2 sur Windows",
-               "torch.compile requires WSL2 on Windows"),
+            compile_limit,
         ]
-        note = _t("GPU Turing — PyTorch 2.7 + CUDA 12.6 recommande",
-                  "Turing GPU — PyTorch 2.7 + CUDA 12.6 recommended")
         upgrade_reason = _t("Mettre a jour pour FP16 AMP stable",
                              "Update for stable FP16 AMP")
 
     # --- Pascal / Volta sm_60-72 (GTX 10xx, GTX Titan V) ---
-    elif sm in range(60, 75) or (sm == 0 and any(p in gn for p in ["GTX 10", "GTX 9", "GTX 7", "Titan V"])):
+    elif sm in range(60, 75) or (sm == 0 and any(p in gn for p in ["GTX 10", "TITAN V"])):
         gen = "Pascal / Volta"
         has_tc = False
-        # cu126 works with Pascal (sm_60+) if driver >= 527 — which ships with modern
-        # GPU driver packages even for older GPUs. Downgrade to cu118 only if driver
-        # is confirmed old (< 527).
-        if driver > 0 and driver < 527:
-            ctag = "cu118"; tv = "2.7.0"; vv = "0.22.0"; min_tv = "2.3.0"
-            driver_warning = _t(
-                f"Driver NVIDIA {driver:.0f} détecté. Cu118 utilisé (driver ≥ 527 requis pour cu126). "
-                "Mettre à jour le driver pour de meilleures performances.",
-                f"NVIDIA driver {driver:.0f} detected. Using cu118 (driver ≥ 527 required for cu126). "
-                "Update your driver for better performance.")
-        else:
-            ctag = "cu126"; tv = "2.7.0"; vv = "0.22.0"; min_tv = "2.3.0"
         features = ["FP32 standard", _t("FP16 AMP (partiel)", "FP16 AMP (partial)")]
         limits = [
             _t("Pas de Tensor Cores → BF16 et TF32 non disponibles",
@@ -1241,44 +1199,36 @@ def get_pytorch_recommendation(gpu_name: str = None) -> dict:
             _t("torch.compile non disponible", "torch.compile unavailable"),
             _t("AMP FP16 moins stable que sur Ampere+", "AMP FP16 less stable than on Ampere+"),
         ]
-        note = _t("GPU Pascal — PyTorch recommande selon version driver",
-                  "Pascal GPU — PyTorch selected based on driver version")
-        upgrade_reason = _t("Mettre a jour vers la derniere version stable",
-                             "Update to the latest stable version")
-
-    # --- Maxwell sm_50-53 (GTX 9xx) still in torch 2.7.0+cu126; Kepler (< sm_50) is
-    # not supported by any current PyTorch build. ---
-    elif 35 <= sm <= 53:
-        gen = "Kepler / Maxwell"
-        has_tc = False
-        tv = "2.7.0"; vv = "0.22.0"; ctag = "cu126" if sm >= 50 else "cu118"; min_tv = "2.0.0"
-        features = ["FP32 standard"]
-        limits = [
-            _t("Pas de Tensor Cores", "No Tensor Cores"),
-            _t("Support CUDA limité — cu118 uniquement", "Limited CUDA support — cu118 only"),
-        ]
-        note = _t("GPU Kepler/Maxwell — cu118 uniquement",
-                  "Kepler/Maxwell GPU — cu118 only")
         upgrade_reason = ""
 
-    # --- Fallback (sm=0 = nvidia-smi absent, or very old GPU) ---
-    else:
-        gen = "Pascal / Maxwell / Kepler"
+    # --- Maxwell sm_50-53 (GTX 9xx) ---
+    elif 50 <= sm < 60 or (sm == 0 and "GTX 9" in gn):
+        gen = "Maxwell"
         has_tc = False
-        tv = "2.7.0"; vv = "0.22.0"; ctag = "cu126"; min_tv = "2.3.0"
-        features = ["FP32 standard", _t("FP16 AMP (partiel)", "FP16 AMP (partial)")]
-        limits = [
-            _t("Pas de Tensor Cores → BF16 et TF32 non disponibles",
-               "No Tensor Cores → BF16 and TF32 unavailable"),
-            _t("Ne pas activer : use_amp BF16, fast_matmul, tf32",
-               "Do not enable: use_amp BF16, fast_matmul, tf32"),
-            _t("torch.compile non disponible", "torch.compile unavailable"),
-            _t("AMP FP16 moins stable que sur Ampere+", "AMP FP16 less stable than on Ampere+"),
-        ]
-        note = _t("GPU sans Tensor Cores — toute version PyTorch ≥2.3 convient",
-                  "GPU without Tensor Cores — any PyTorch ≥2.3 works")
-        upgrade_reason = _t("Mettre a jour vers la derniere version stable",
-                             "Update to the latest stable version")
+        features = ["FP32 standard"]
+        limits = [_t("Pas de Tensor Cores", "No Tensor Cores")]
+        upgrade_reason = ""
+
+    # --- Fallback when the GPU generation cannot be identified ---
+    else:
+        gen = "Kepler" if 30 <= sm < 50 else _t("Inconnue", "Unknown")
+        has_tc = False
+        features = []
+        limits = []
+        upgrade_reason = ""
+
+    note = _t(f"PyTorch {tv} + CUDA {cuda_version} ({ctag}) recommandé",
+              f"PyTorch {tv} + CUDA {cuda_version} ({ctag}) recommended")
+    if 0 < sm < 50:
+        note = _t(f"GPU sm_{sm} non pris en charge. Le moteur requiert sm_50 ou supérieur.",
+                  f"Unsupported sm_{sm} GPU. The engine requires sm_50 or newer.")
+    driver_warning = ""
+    if 0 < driver < min_driver:
+        driver_warning = _t(
+            f"Pilote NVIDIA {driver:g} détecté. CUDA {cuda_version} ({ctag}) requiert un pilote ≥ {min_driver}. "
+            "Mettez à jour le pilote NVIDIA.",
+            f"NVIDIA driver {driver:g} detected. CUDA {cuda_version} ({ctag}) requires a driver ≥ {min_driver}. "
+            "Update your NVIDIA driver.")
 
     whl_url = f"https://download.pytorch.org/whl/{ctag}"
     return {
@@ -1288,7 +1238,7 @@ def get_pytorch_recommendation(gpu_name: str = None) -> dict:
         "torch_version":        tv,
         "torchvision_version":  vv,
         "cuda_tag":             ctag,
-        "min_torch_version":    min_tv,
+        "min_torch_version":    tv,
         "whl_url":              whl_url,
         "install_pkgs":         [f"torch=={tv}", f"torchvision=={vv}"],
         "features":             features,

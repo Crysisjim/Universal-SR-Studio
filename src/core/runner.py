@@ -319,7 +319,8 @@ class TrainingRunner:
                 ver = (tv.stdout or "").strip().split("+")[0]
                 mm = ".".join(ver.split(".")[:2])
                 constraint = {"2.6": "triton-windows<3.3", "2.7": "triton-windows<3.4",
-                              "2.8": "triton-windows<3.5"}.get(mm, "triton-windows")
+                              "2.8": "triton-windows<3.5",
+                              "2.14": "triton-windows>=3.8,<3.9"}.get(mm, "triton-windows")
             except Exception:
                 pass
             r = subprocess.run([python_path, "-m", "pip", "install", constraint],

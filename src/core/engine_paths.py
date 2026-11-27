@@ -16,13 +16,12 @@ Layout (target)::
             python-3.12.x/        # portable CPython 3.12 (neosr requires 3.12)
             .venv/                # ONE shared venv for BOTH engines
         neosr/                    # git clone (no .venv after refactor)
-        traiNNer-redux/           # git clone (dev branch)
+        traiNNer-redux/           # git clone (pinned master commit)
         experiments/
         datasets/
 
-NeoSR pins ``python>=3.12,<3.13`` and ``numpy>=2.2.4``; traiNNer-redux (dev)
-pins ``python>=3.11`` and ``numpy>=2`` — so a single Python 3.12 + numpy 2.x
-venv satisfies both.
+USRS uses a shared Python 3.12 + numpy 2.x venv for NeoSR and the patched
+traiNNer-redux runtime.
 """
 from __future__ import annotations
 
@@ -30,9 +29,8 @@ import os
 import sys
 
 # ── Python runtime bundled in the portable build ──────────────────────────────
-# neosr requires CPython 3.12 strictly (>=3.12,<3.13). traiNNer-redux dev works
-# on 3.11+ so 3.12 satisfies both. Keep the *minor* fixed so the embeddable URL
-# and the on-disk folder name stay in sync with install_portable_python().
+# Keep CPython 3.12 for NeoSR and the patched traiNNer-redux runtime. The
+# embeddable download, NuGet development files and runtime folder use the same patch.
 PYTHON_MINOR = "3.12"
 PYTHON_PATCH = "3.12.9"
 PORTABLE_PY_DIRNAME = f"python-{PYTHON_PATCH}"
@@ -155,17 +153,11 @@ def any_engine_python() -> str:
 
 
 # ── traiNNer-redux engine branch ──────────────────────────────────────────────
-# v2.6: track *master*. Since mid-2026 master is ahead of dev: it merged the dev work we
-# relied on (ECO, spanf3, srformerv2) plus HEART/NERVE archs, >8bpc training and
-# OOM/checkpoint fixes. The only dev-only commit is the Python 3.14 / newer-torch
-# migration, which our Python 3.12 + torch 2.7 runtime must not pick up.
 REDUX_GIT_URL = "https://github.com/the-database/traiNNer-redux"
 REDUX_GIT_BRANCH = "master"
-# Exact master commit this release is tested against (2026-10-03, HEART/NERVE merge).
-# master moved on 2026-10-09 to a Python 3.14 / torch>=2.14 migration that our
-# Python 3.12 runtime must not pick up: installs/updates check this commit out.
+# v2.6.1: exact master commit used with the PyTorch 2.14.1 runtime.
 # Set to "" to follow the branch head again.
-REDUX_GIT_PIN = "3db1bf5b5ac6a79e95ed92e9611d26b9a2397666"
+REDUX_GIT_PIN = "bb66bb8c050a3803484847afb88c6f604a87f9c7"
 NEOSR_GIT_PIN = ""
 NEOSR_GIT_URL = "https://github.com/neosr-project/neosr"  # moved from muslll/neosr
 NEOSR_GIT_BRANCH = "master"

@@ -585,11 +585,11 @@ class SettingsTab(QWidget):
             args = ["-m", "pip", "install", "--upgrade", "--force-reinstall", "--no-deps"] + pkgs
             title = tr("Réinstaller toutes les dépendances", "Reinstall all dependencies")
         _ConsoleDialog(title, py, args, None, self).exec()
-        self._reassert_cuda_torch(py)
+        self._reassert_cuda_torch()
         # refresh the dep table after the install window closes
         self._deps = _DepsWorker(py); self._deps.done.connect(self._render_deps); self._deps.start()
 
-    def _reassert_cuda_torch(self, py):
+    def _reassert_cuda_torch(self):
         """Some deps (ema-pytorch, timm…) can silently pull a CPU-only torch build as
         a transitive dependency. Reassert the CUDA build LAST, exactly like the CTk
         app's install_missing_deps_only did — otherwise the venv can regress to CPU
@@ -601,16 +601,13 @@ class SettingsTab(QWidget):
             has_cuda = False
         if not has_cuda:
             return
-        try:
-            from src.core.compute_estimator import get_pytorch_recommendation
-            rec = get_pytorch_recommendation()
-            torch_pkg, tv_pkg = rec["install_pkgs"][0], rec["install_pkgs"][1]
-            whl_url = rec["whl_url"]
-        except Exception:
-            torch_pkg, tv_pkg, whl_url = "torch==2.7.0", "torchvision==0.22.0", "https://download.pytorch.org/whl/cu126"
-        subprocess.run([py, "-m", "pip", "uninstall", "-y", "torch", "torchvision", "torchaudio"], capture_output=True)
-        args = ["-m", "pip", "install", torch_pkg, tv_pkg, "--index-url", whl_url, "--no-cache-dir"]
-        _ConsoleDialog(tr("Réassertion PyTorch CUDA", "Reasserting CUDA PyTorch"), py, args, None, self).exec()
+        from src.core import engine_installer as ei
+        res = ei.build_torch_install_script()
+        if res is None:
+            return
+        cmd, cwd = res
+        _ConsoleDialog(tr("Réinstallation de PyTorch CUDA et Triton", "Reinstalling CUDA PyTorch and Triton"),
+                       cmd[0], cmd[1:], cwd, self).exec()
 
     def _update_tip(self, name):
         from src.core import engine_paths as _ep
@@ -684,10 +681,10 @@ class SettingsTab(QWidget):
                                 tr("Le venv partagé n'existe pas encore. Installe d'abord un moteur.", "The shared venv does not exist yet. Install an engine first."))
             return
         if QMessageBox.question(self, tr("PyTorch GPU", "GPU PyTorch"),
-                                tr("Réinstaller le PyTorch CUDA assorti à ce GPU dans le venv partagé ?\n"
-                                   "(désinstalle le torch courant puis télécharge le build GPU, ~2.8 GB)",
-                                   "Reinstall the CUDA PyTorch build matching this GPU into the shared venv?\n"
-                                   "(uninstalls current torch then downloads the GPU build, ~2.8 GB)")
+                                tr("Installer PyTorch CUDA pour ce GPU et Triton dans le venv partagé ?\n"
+                                   "Le téléchargement de PyTorch, si nécessaire, représente plusieurs Go.",
+                                   "Install CUDA PyTorch for this GPU and Triton in the shared venv?\n"
+                                   "The PyTorch download, if needed, is several GB.")
                                 ) != QMessageBox.Yes:
             return
         res = ei.build_torch_install_script()

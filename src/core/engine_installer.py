@@ -13,10 +13,8 @@ Logique identique au CTk historique (src/ui/tabs/tab_settings.py) :
   - venv UNIQUE partagé `runtimes/.venv` (les deux moteurs s'y installent).
   - 1er moteur installé → tout (deps + torch CUDA + clone). 2e moteur → si le
     venv a déjà le bon torch CUDA, on skip le re-download (juste clone + deps).
-  - torch CUDA réinstallé EN DERNIER (les deps tirent parfois un torch CPU).
-  - version torch + wheel CUDA choisies par `get_pytorch_recommendation()`
-    (cu128 Blackwell / cu126 Maxwell→Hopper / cu118 ancien) → le triton lazy
-    s'aligne ensuite dessus (runner._ensure_triton_if_needed).
+  - torch CUDA installé avant les deps, puis rétabli si elles l'ont remplacé.
+  - PyTorch 2.14.1 (cu130 Blackwell / cu126 Maxwell→Hopper), suivi de Triton 3.8.
 """
 from __future__ import annotations
 
@@ -26,28 +24,31 @@ import shutil
 from src.core import engine_paths as ep
 from src.core.engine_constraints import CONSTRAINTS as _CONSTRAINTS
 
-# Liste de dépendances = UNION traiNNer-redux (dev) + neosr. numpy>=2 requis par
-# les DEUX moteurs depuis le refactor venv partagé. torch/torchvision installés
-# à part (build CUDA). opencv-python (full) couvre les symboles de neosr.
-_REQS = (
-    "numpy>=2\nopencv-python\nscipy\npyyaml\ntoml\ntqdm\ntensorboard\n"
-    "rich\nPyWavelets\npillow\neinops\nlmdb\nema-pytorch\nsafetensors\n"
-    "spandrel\nspandrel-extra-arches\npyvips\npyvips-binary\nrequests\n"
-    "timm\nmsgspec\nantialiased_cnns\npytorch-optimizer\nonnxruntime-gpu<1.27\nonnx\n"
-    "albumentations\nimageio-ffmpeg\n"
-)
-
-# Fallback si get_pytorch_recommendation échoue (pas de GPU détecté p.ex.).
 # onnxruntime-gpu >= 1.27 is built for CUDA 13 (PyPI default since 1.27): it neither
 # matches PyTorch's CUDA 12 runtime nor supports Pascal GPUs, so ONNX inference silently
 # fell back to the CPU. 1.26.x is the last CUDA-12 build.
 ORT_GPU_SPEC = "onnxruntime-gpu<1.27"
 
+# Direct dependencies shared by the app and its engines. Keep the validated
+# torch/torchvision/triton trio separate from Redux's upstream pyproject.toml.
+_APP_DEPS = (
+    "tensorboard>=2.21", "rich", "spandrel", "spandrel-extra-arches", "safetensors",
+    "Pillow>=13", "pyvips>=3.2", "pyvips-binary>=8.18.7", "requests", "timm",
+    "antialiased_cnns", "pytorch-optimizer>=4.1", "msgspec>=0.22",
+    ORT_GPU_SPEC, "onnx", "imageio-ffmpeg",
+)
+_REQS = "\n".join((
+    "numpy>=2", "opencv-python", "scipy", "pyyaml", "toml", "tqdm",
+    "PyWavelets", "einops", "lmdb", "ema-pytorch", "albumentations", *_APP_DEPS,
+)) + "\n"
+
+# Fallback si get_pytorch_recommendation échoue.
 _TORCH_FALLBACK = {
-    "install_pkgs": ["torch==2.7.0", "torchvision==0.22.0"],
+    "install_pkgs": ["torch==2.14.1", "torchvision==0.29.1"],
     "whl_url": "https://download.pytorch.org/whl/cu126",
-    "torch_version": "2.7.0", "cuda_tag": "cu126",
+    "torch_version": "2.14.1", "cuda_tag": "cu126",
 }
+_TRITON_SPEC = "triton-windows>=3.8,<3.9"
 
 
 def _torch_reco() -> dict:
@@ -130,6 +131,97 @@ def bundled_python_dir() -> str | None:
         if os.path.exists(os.path.join(cand, "python.exe")):
             return cand
     return None
+
+
+_NUGET_PYTHON_URL = f"https://www.nuget.org/api/v2/package/python/{ep.PYTHON_PATCH}"
+
+# The generated scripts run outside the app, including from a frozen build.
+_TRITON_HELPERS = f"_PYTHON_DEV_URL = {_NUGET_PYTHON_URL!r}\n_TRITON_SPEC = {_TRITON_SPEC!r}\n" + r'''
+sys.stdout.reconfigure(encoding="utf-8")
+
+def _ensure_python_dev_files(portable_py, venv_dir, bundled_dir):
+    if sys.platform != "win32":
+        return
+
+    try:
+        from io import BytesIO
+        from pathlib import Path, PurePosixPath
+        from ssl import create_default_context
+        from urllib.request import urlopen
+        from zipfile import ZipFile
+
+        if sys.version_info[:2] != (3, 12):
+            raise RuntimeError("les fichiers de développement fournis requièrent Python 3.12")
+
+        venv_dir = Path(venv_dir)
+        portable_dir = Path(portable_py).parent if portable_py else None
+        include_dirs = [venv_dir / "Include", venv_dir / "Scripts" / "Include"]
+        lib_dirs = [venv_dir / "libs"]
+        if portable_dir is not None:
+            include_dirs.insert(0, portable_dir / "include")
+            lib_dirs.insert(0, portable_dir / "libs")
+
+        lib_names = ("python3.lib", "python312.lib")
+        lib_paths = {("libs", name) for name in lib_names}
+        required = (Path("include", "Python.h"), *(Path(*parts) for parts in lib_paths))
+        missing_includes = [dest for dest in include_dirs if not (dest / "Python.h").is_file()]
+        missing_libs = [dest for dest in lib_dirs if not all((dest / name).is_file() for name in lib_names)]
+        if not missing_includes and not missing_libs:
+            return
+
+        for source in (Path(bundled_dir) if bundled_dir else None, portable_dir):
+            if source is not None and all((source / name).is_file() for name in required):
+                print(">> Fichiers de développement CPython depuis", source, flush=True)
+                files = {path.relative_to(source): path.read_bytes()
+                         for path in (source / "include").rglob("*") if path.is_file()}
+                files.update({name: (source / name).read_bytes() for name in required[1:]})
+                break
+        else:
+            for attempt in range(1, 4):
+                try:
+                    print(f">> Fichiers de développement CPython (NuGet {attempt}/3)...", flush=True)
+                    with urlopen(_PYTHON_DEV_URL, timeout=30, context=create_default_context()) as response:
+                        archive = BytesIO(response.read())
+                    with ZipFile(archive) as package:
+                        files = {}
+                        for member in package.infolist():
+                            parts = PurePosixPath(member.filename).parts
+                            if (member.is_dir() or len(parts) < 3 or parts[0] != "tools"
+                                    or ".." in parts or "\\" in member.filename):
+                                continue
+                            if parts[1] == "include" or parts[1:] in lib_paths:
+                                files[Path(*parts[1:])] = package.read(member)
+                    if not all(files.get(name) for name in required):
+                        raise ValueError("archive NuGet incomplète")
+                    break
+                except Exception as error:
+                    print(f">> [WARN] NuGet {attempt}/3 : {error}", flush=True)
+                    if attempt == 3:
+                        raise
+
+        # Write the presence markers after the other files so a retry can finish a partial copy.
+        for relative in sorted(files, key=lambda path: path.name in ("Python.h", "python312.lib")):
+            destinations = missing_includes if relative.parts[0] == "include" else missing_libs
+            for dest in destinations:
+                target = dest.joinpath(*relative.parts[1:])
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(files[relative])
+    except Exception as error:
+        print(f">> [WARN] Fichiers de développement CPython indisponibles : {error}. "
+              "La compilation des kernels Triton peut échouer.", flush=True)
+
+
+def _install_triton(python_exe, portable_py, venv_dir, bundled_dir):
+    print(">> Installation de Triton 3.8...", flush=True)
+    if subprocess.call([python_exe, "-m", "pip", "install", _TRITON_SPEC]) != 0:
+        return False
+    _ensure_python_dev_files(portable_py, venv_dir, bundled_dir)
+    return True
+'''
+
+
+def _triton_install_call(vpy_var: str, portable_py: str | None, venv_dir: str) -> str:
+    return f"_install_triton({vpy_var}, {portable_py!r}, {venv_dir!r}, {bundled_python_dir()!r})"
 
 
 def bundled_mamba_wheel() -> str | None:
@@ -288,6 +380,7 @@ def build_engine_install_script(engine_name: str) -> tuple[list[str], str] | Non
     script_path = os.path.join(base, f"install_{eng}.py")
     content = f"""
 import os, sys, subprocess
+{_TRITON_HELPERS}
 def log(msg): print(f'>> {{msg}}', flush=True)
 TARGET = r'{target_path}'
 GIT_URL = '{git_url}'
@@ -438,14 +531,16 @@ _want_ver = "{want_ver}"
 _cuda_tag = "{cuda_tag}"
 
 def _torch_is_ok():
-    _it = _torch_ver()
-    return bool(_want_ver) and _cuda_tag in _it and _want_ver in _it
+    return _torch_ver() == _want_ver + "+" + _cuda_tag
 
 def _install_torch_cuda(reason=""):
     # Telechargement ~2.8 GB : sujet aux coupures reseau (SSL bad record mac sur
     # gros fichiers, souvent AV/proxy). On RETENTE plusieurs fois. On ne desinstalle
     # PAS avant (pip remplace) -> en cas d'echec, l'ancien torch reste en place.
     if reason: log(reason)
+    _driver_warning = {rec.get("driver_warning", "")!r}
+    if _driver_warning:
+        log("[WARN] " + _driver_warning)
     for _att in range(1, 6):
         log("Install Torch {cuda_label} (~2.8 GB) - tentative " + str(_att) + "/5...")
         _rc = subprocess.call([VPY, "-m", "pip", "install", "{torch_pkg}", "{tv_pkg}",
@@ -471,10 +566,10 @@ log("Install Deps (torch CUDA deja present -> pas de re-telechargement)...")
 _fails = []
 if subprocess.call([VPY, "-m", "pip", "install", "-r", "requirements.txt", "-c", CONSTRAINTS_FILE], cwd=TARGET) != 0:
     _fails.append("requirements.txt")
-if subprocess.call([VPY, "-m", "pip", "install", "tensorboard", "rich", "spandrel", "spandrel-extra-arches", "safetensors", "pyvips", "pyvips-binary", "requests", "timm", "antialiased_cnns", "pytorch-optimizer", "msgspec", "onnxruntime-gpu<1.27", "onnx", "imageio-ffmpeg", "-c", CONSTRAINTS_FILE], cwd=TARGET) != 0:
+if subprocess.call([VPY, "-m", "pip", "install", *{_APP_DEPS!r}, "-c", CONSTRAINTS_FILE], cwd=TARGET) != 0:
     _fails.append("deps app")
 
-# Securite : si une dep a quand meme remplace torch hors cu126, on reasserte (avec retry).
+# Securite : si une dep a remplace le build CUDA, on le reinstalle.
 if not _torch_is_ok():
     _install_torch_cuda("Une dep a modifie torch -> reassertion CUDA...")
 
@@ -483,6 +578,8 @@ subprocess.call([VPY, "-m", "pip", "uninstall", "pynvml", "-y"], cwd=TARGET)
 subprocess.call([VPY, "-m", "pip", "install", "nvidia-ml-py", "-c", CONSTRAINTS_FILE], cwd=TARGET)
 if not _torch_is_ok():
     _fails.append("torch CUDA")
+elif not {_triton_install_call("VPY", portable_py, shared_venv)}:
+    _fails.append("Triton 3.8")
 {_mamba_install_code("VPY")}
 try: import os as _os; _os.remove(__file__)
 except Exception: pass
@@ -510,15 +607,23 @@ def build_deps_only_script() -> tuple[list[str], str] | None:
     base = ep.base_engine_path()
     rec = _torch_reco()
     torch_pkg, tv_pkg, whl_url = rec["install_pkgs"][0], rec["install_pkgs"][1], rec["whl_url"]
-    pkgs = ["numpy>=2", "opencv-python", "scipy", "pyyaml", "toml", "tqdm",
-            "tensorboard", "rich", "PyWavelets", "pillow", "einops", "lmdb", "msgspec",
-            "ema-pytorch", "torchvision", "safetensors", "spandrel", "spandrel-extra-arches",
-            "pyvips", "pyvips-binary", "requests", "timm", "antialiased_cnns", "pytorch-optimizer",
-            "onnxruntime-gpu<1.27", "onnx", "albumentations", "imageio-ffmpeg"]
+    want_ver = torch_pkg.split("==")[1] if "==" in torch_pkg else ""
+    cuda_tag = rec.get("cuda_tag", "cu126")
+    pkgs = _REQS.splitlines() + ["torchvision"]
     script_path = os.path.join(base, "update_deps_temp.py")
     content = f"""
-import subprocess, sys, os
+import subprocess, sys, os, shutil
+{_TRITON_HELPERS}
 py_exe = r'{venv_py}'
+_want_ver = "{want_ver}"
+_cuda_tag = "{cuda_tag}"
+def _torch_ok():
+    try:
+        _r = subprocess.run([py_exe, "-c", "import torch; print(torch.__version__)"], capture_output=True, text=True, timeout=20)
+        _it = _r.stdout.strip() if _r.returncode == 0 else ""
+        return _it == _want_ver + "+" + _cuda_tag
+    except Exception:
+        return False
 pkgs = {pkgs!r}
 print(">> Environnement :", py_exe, flush=True)
 _cf = os.path.join(os.path.dirname(os.path.abspath(__file__)), "usrs_constraints.txt")
@@ -528,21 +633,34 @@ try:
     subprocess.check_call([py_exe, "-m", "pip", "install", "--upgrade", "pip"])
     subprocess.check_call(cmd)
     _has_cuda = False
-    try:
-        _r = subprocess.run(["nvidia-smi"], capture_output=True, timeout=8)
-        _has_cuda = _r.returncode == 0
-    except Exception:
-        pass
+    _nvsmi = shutil.which("nvidia-smi")
+    if not _nvsmi:
+        for _cand in (r"C:\\Windows\\System32\\nvidia-smi.exe", r"C:\\Program Files\\NVIDIA Corporation\\NVSMI\\nvidia-smi.exe"):
+            if os.path.isfile(_cand):
+                _nvsmi = _cand; break
+    if _nvsmi:
+        try:
+            _r = subprocess.run([_nvsmi], capture_output=True, timeout=8)
+            _has_cuda = _r.returncode == 0
+        except Exception:
+            pass
     if _has_cuda:
+        _driver_warning = {rec.get("driver_warning", "")!r}
+        if _driver_warning:
+            print(">> [WARN] " + _driver_warning, flush=True)
         print(">> Reassertion PyTorch CUDA (override torch CPU eventuel)...", flush=True)
         for _att in range(1, 6):
             print(">> Torch tentative " + str(_att) + "/5...", flush=True)
             _rc = subprocess.call([py_exe, "-m", "pip", "install", "{torch_pkg}", "{tv_pkg}",
                                    "--index-url", "{whl_url}", "--no-cache-dir",
                                    "--retries", "5", "--timeout", "60"])
-            if _rc == 0:
+            if _rc == 0 and _torch_ok():
                 break
             print(">> Coupure reseau - nouvelle tentative...", flush=True)
+        else:
+            raise RuntimeError("PyTorch CUDA : échec après 5 tentatives.")
+        if not {_triton_install_call("py_exe", ep.portable_python(), ep.shared_venv_dir())}:
+            raise RuntimeError("Triton 3.8 : échec de l’installation.")
 {_mamba_install_code("py_exe", "    ")}
     print(">> [SUCCES] Toutes les dependances sont installees.", flush=True)
 except Exception as e:
@@ -554,10 +672,10 @@ except Exception: pass
     return [venv_py, script_path], base
 
 
-# ── 4) (Ré)installer UNIQUEMENT le PyTorch CUDA assorti au GPU ────────────────
+# ── 4) (Ré)installer PyTorch CUDA et Triton ──────────────────────────────────
 
 def build_torch_install_script() -> tuple[list[str], str] | None:
-    """Écrit install_torch_temp.py (uninstall torch + install build CUDA GPU-matched).
+    """Écrit install_torch_temp.py (build CUDA GPU-matched + Triton).
     Pour le bouton « Installer / MAJ PyTorch (GPU) ». None si venv absent."""
     venv_py = ep.shared_venv_python()
     if not os.path.exists(venv_py):
@@ -571,6 +689,7 @@ def build_torch_install_script() -> tuple[list[str], str] | None:
     cuda_tag = rec.get("cuda_tag", "cu126")
     content = f"""
 import subprocess, sys
+{_TRITON_HELPERS}
 py_exe = r'{venv_py}'
 _want_ver = "{want_ver}"
 _cuda_tag = "{cuda_tag}"
@@ -578,10 +697,13 @@ def _torch_ok():
     try:
         _r = subprocess.run([py_exe, "-c", "import torch; print(torch.__version__)"], capture_output=True, text=True, timeout=20)
         _it = _r.stdout.strip() if _r.returncode == 0 else ""
-        return bool(_want_ver) and _cuda_tag in _it and _want_ver in _it
+        return _it == _want_ver + "+" + _cuda_tag
     except Exception:
         return False
 print(">> (Re)installation PyTorch {label} GPU-matched...", flush=True)
+_driver_warning = {rec.get("driver_warning", "")!r}
+if _driver_warning:
+    print(">> [WARN] " + _driver_warning, flush=True)
 # Pas de uninstall prealable (pip remplace) + RETRY reseau (download ~2.8 GB,
 # sujet aux coupures SSL sur gros fichiers via AV/proxy).
 _ok = False
@@ -594,7 +716,10 @@ for _att in range(1, 6):
         _ok = True; break
     print(">> Coupure reseau pendant le telechargement - nouvelle tentative...", flush=True)
 if _ok:
-    print(">> [SUCCES] PyTorch CUDA installe.", flush=True)
+    if not {_triton_install_call("py_exe", ep.portable_python(), ep.shared_venv_dir())}:
+        print(">> [ERREUR] Triton 3.8 : échec de l’installation.", flush=True)
+        sys.exit(1)
+    print(">> [SUCCES] PyTorch CUDA et Triton installés.", flush=True)
 else:
     print(">> [ERREUR] Echec apres 5 tentatives (reseau/AV/proxy). Reessaie plus tard.", flush=True)
     sys.exit(1)

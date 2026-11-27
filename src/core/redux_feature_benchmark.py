@@ -696,8 +696,8 @@ def run_feature_test(cfg: dict, n_iter: int, timeout: int,
                     tail = "".join(output_lines[-30:])
                     result["error"] = (
                         f"Training crashed silently (0 iters in {result['elapsed_sec']}s). "
-                        "Likely cause: CUDA incompatibility (GPU sm_61/Pascal not supported by PyTorch 2.7+). "
-                        "Fix: reinstall torch<=2.6.0+cu124.\n"
+                        "Check the CUDA build and NVIDIA driver in Settings. "
+                        "Pascal uses PyTorch 2.14.1+cu126.\n"
                         f"Output:\n{tail}"
                     )
                 else:
