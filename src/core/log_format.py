@@ -448,7 +448,10 @@ class ReduxLogFormatter:
             self._val_in_progress = False
             return box
 
-        if "\U0001f680" in content and "traiNNer-redux" in content:
+        # Old engines printed "🚀 traiNNer-redux: good luck! 🚀"; master (285b24f6) dropped
+        # the rocket banner and starts with "traiNNer-redux System Information:".
+        if ("\U0001f680" in content and "traiNNer-redux" in content) or \
+                content.startswith("traiNNer-redux System Information"):
             gpu = re.search(r"Name:\s*(NVIDIA\s+GeForce\s+[^\d]*\d+[^\s]*(?:\s+Ti)?)", content)
             vram = re.search(r"Total VRAM:\s*([0-9.]+\s*GB)", content)
             pytorch = re.search(r"PyTorch:\s*([0-9.+a-z]+)", content)

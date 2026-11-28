@@ -406,11 +406,16 @@ ARCH_BASE_VRAM = {
     # base = peak / (patch/64)^1.5. These include ~4-5 GB of loss networks + OTF
     # buffers (NERVE, a tiny model, peaks at 5.4 GB), which barely depends on the patch:
     # fdat_rd_medium peaked at 7.84 GB at patch 64 vs 8.03 GB at patch 96.
-    "nerve": 2.9,            # 5.41 GB at patch 96
+    # Reference values at batch 4 / LQ 64. Since 2.6.1 only the part above
+    # MEASURED_FIXED_GB (2.2) scales with batch x patch^1.5, so the entries measured
+    # at another patch are 2.2 + (peak - 2.2) / (patch/64)^1.5.
+    "nerve": 3.95,           # 5.41 GB at patch 96
     # PULSE: generator peak 0.117 GB (fast 0.078) vs NERVE 0.448 GB at patch 128, b2 —
     # the loss networks + OTF buffers that dominate NERVE's 5.4 GB peak stay.
-    "pulse": 2.6,
-    "pulse_fast": 2.5,
+    # Real run (2026-11-28, GUI): batch 8, LQ 192, OTF, charbonnier only -> 2.55 GB
+    # log peak; the table value is fitted on it (projection before: 2.6).
+    "pulse": 2.46,
+    "pulse_fast": 2.40,
     # NTIRE estimates at batch 4, LQ 64, FP32: ~84/114/1208 MiB generator
     # peak allocated plus typical training overhead. DWMamba uses the PyTorch scan.
     "spanv2": 2.3,
@@ -426,7 +431,7 @@ ARCH_BASE_VRAM = {
     "lsm_s": 7.8,
     "lsm": 10.3,
     "heart": 9.5,            # 9.51 GB at patch 64
-    "wiresr": 4.4,           # 8.10 GB at patch 96
+    "wiresr": 5.41,          # 8.10 GB at patch 96
     "fdat_rd_small": 3.9,    # 7.25 GB at patch 96
     "fdat_rd_medium": 4.4,   # 8.12 GB at patch 96 (full run)
     "fdat_rd_large": 4.7,    # 8.61 GB at patch 96
@@ -639,7 +644,15 @@ def estimate_vram(
         if use_checkpoint:
             base = MEASURED_FIXED_GB + (base - MEASURED_FIXED_GB) * 0.66
     else:
-        base = lookup_arch_vram(architecture) * bf * (patch_size / 64.0) ** 1.5
+        # Archs calibrated on the real OTF runs (_REAL_CALIBRATED): their reference
+        # includes ~2.2 GB of fixed memory (CUDA context, cuDNN, loss-network weights,
+        # OTF buffers) that does not grow with batch x patch. Scaling the whole figure
+        # predicted 24.7 GB for PULSE at batch 8 / LQ 192 (real log peak: 2.55 GB).
+        # Unchanged at the reference point (batch 4, LQ 64). The other table entries
+        # come from small paired runs without that overhead and keep the plain scaling.
+        ref = lookup_arch_vram(architecture)
+        fixed = min(ref, MEASURED_FIXED_GB) if a in _REAL_CALIBRATED else 0.0
+        base = fixed + (ref - fixed) * bf * (patch_size / 64.0) ** 1.5
         if use_checkpoint:
             # Recomputes the generator activations; loss networks and D are not
             # checkpointed (real run: 8.13 -> 5.39 GB, x0.66).
@@ -729,6 +742,12 @@ CHECKPOINT_SPEED = 0.89
 # Paired dataset vs OTF degradations (real 400 it runs, same config): +3 % speed,
 # -0.1 GB. "bicubic" mode is OTF with light settings: same cost as OTF.
 PAIRED_SPEED = 1.028
+# Removing calibration losses (e.g. a charbonnier-only run on an arch calibrated with
+# LDL + PerceptualAnime) saves at most the non-generator share of the iteration:
+# 25 of 85 ms on NERVE's calibration run. Uncapped, the saving scaled with batch x
+# pixels outgrew the whole iteration for PULSE at batch 8 / LQ 192 (estimate 2500
+# it/s, real 1.67).
+LOSS_REMOVAL_MAX_SHARE = 0.3
 PAIRED_VRAM_SAVING_GB = 0.1
 
 # Per loss: (extra GB, extra bench time per iteration in s), at batch 4 / HR 240.
@@ -1030,7 +1049,8 @@ def estimate_training_time(
         t = MEASURED_T_FIX + var * work
         if use_checkpoint:
             t = MEASURED_T_FIX + (t - MEASURED_T_FIX) / CHECKPOINT_SPEED
-        t += (loss_sec + disc_sec) * BENCH_TO_REAL_TIME * gpu_time + ldl * 0.3 * var * work * 0.5
+        delta = (loss_sec + disc_sec) * BENCH_TO_REAL_TIME * gpu_time + ldl * 0.3 * var * work * 0.5
+        t += max(delta, -LOSS_REMOVAL_MAX_SHARE * t)
         # other GPUs: ratio of the baseline speeds to the 1080 Ti the runs used
         t *= lookup_baseline_itps("GTX 1080 Ti") / max(0.01, base_itps)
         estimated_itps = accum_factor * tc_boost / max(1e-4, t)
@@ -1045,7 +1065,8 @@ def estimate_training_time(
         # the generator (an EMA forward for LDL: a share of the generator time).
         t = 1.0 / max(1e-4, estimated_itps / accum_factor)
         t_gen = t * 0.5
-        t += (loss_sec + disc_sec) * BENCH_TO_REAL_TIME * gpu_time + ldl * 0.3 * t_gen
+        delta = (loss_sec + disc_sec) * BENCH_TO_REAL_TIME * gpu_time + ldl * 0.3 * t_gen
+        t += max(delta, -LOSS_REMOVAL_MAX_SHARE * t)
         estimated_itps = accum_factor / max(1e-4, t)
     if not otf and not profile:
         estimated_itps *= PAIRED_SPEED
