@@ -1268,7 +1268,10 @@ class RunTab(QWidget):
         if "epoch" in m:
             self.cards["EPOCH"].setText(str(m["epoch"]))
         if "perf" in m:
-            self.cards["VITESSE"].setText(f"{m['perf']} it/s")
+            speed = f"{m['perf']} it/s"
+            if m.get("samples"):
+                speed += f"  ·  {m['samples']} img/s"
+            self.cards["VITESSE"].setText(speed)
             try:
                 self._last_speed = float(m["perf"])
             except (TypeError, ValueError):

@@ -104,6 +104,8 @@ new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
   (`Engine patches active: N/N`, details in `usrs_patches.log`), PyTorch's "deterministic"
   warnings become one note, wrapped INFO and resume paths are rejoined, a Soft Stop no longer
   cuts an iteration line, and the speed / ETA columns keep a fixed width.
+- The Speed card shows images per second next to it/s (traiNNer-redux): one iteration is
+  batch × accumulate images, so img/s is the figure to compare between configs.
 - The Training log shows the startup message during an idle period and reports a user stop
   after Stop & Save. It warns once when VRAM stays at 97%
   or higher and training slows sharply or stalls.
@@ -229,6 +231,8 @@ et export.
   « deterministic » de PyTorch deviennent une seule note, les chemins des messages INFO
   et de reprise sont recollés, un Soft Stop préserve les lignes d'itération et les colonnes
   vitesse / ETA gardent une largeur fixe.
+- La carte Vitesse affiche les images par seconde à côté des it/s (traiNNer-redux) : une
+  itération = batch × accumulate images, c'est donc img/s qu'il faut comparer entre configs.
 - Le journal affiche le message de démarrage pendant l’attente et signale l’arrêt demandé
   après « Arrêter et sauvegarder ». Une alerte unique
   s’affiche si la VRAM reste à 97 % ou plus et que l’entraînement ralentit fortement ou se bloque.

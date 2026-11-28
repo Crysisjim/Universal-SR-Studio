@@ -645,6 +645,9 @@ class ReduxLogFormatter:
             m["iter"] = int(it.group(1).replace(",", ""))
             self.current_iter = m["iter"]
         if perf: m["perf"] = perf.group(1)
+        # images per second (batch x accumulate per iteration): comparable across configs
+        samples = re.search(r"([0-9.]+)\s*samples/s", raw)
+        if samples: m["samples"] = samples.group(1)
         if lr:   m["lr"] = lr.group(1)
         if eta:  m["eta"] = eta.group(1).strip()
         if lg_total: m["loss_g"] = lg_total.group(1)
