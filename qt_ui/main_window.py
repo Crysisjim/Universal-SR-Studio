@@ -46,14 +46,15 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"Universal SR Studio  (Qt — v{APP_VERSION})")
         # Restore the last window geometry (size + position); fall back to the CTk default.
         _geo = settings.get("qt_win_geometry", "")
+        _restored = False
         if _geo:
             try:
                 from PySide6.QtCore import QByteArray
-                self.restoreGeometry(QByteArray.fromBase64(_geo.encode("ascii")))
+                _restored = bool(self.restoreGeometry(QByteArray.fromBase64(_geo.encode("ascii"))))
             except Exception:
-                self.resize(1600, 900)
-        else:
-            self.resize(1600, 900)
+                _restored = False
+        if not _restored or not self._on_a_screen():
+            self._center_default()
 
         # Custom top nav bar (centred, pill style) + stacked pages. Guarantees the
         # main tabs are horizontally centred in the window (QTabWidget alignment is
@@ -235,6 +236,28 @@ class MainWindow(QMainWindow):
             ph = self._placeholder(cls.replace("Tab", ""))
             ph.layout().addWidget(QLabel(tr(f"(indisponible : {e})", f"(unavailable: {e})")))
             return ph
+
+    def _center_default(self):
+        """First launch (no saved geometry) or a saved position off every screen:
+        1600x900 at most 90 % of the screen, centred. Before, only resize() ran and
+        Windows cascaded the window off-centre (partly off a 1920 px screen)."""
+        from PySide6.QtGui import QGuiApplication
+        screen = QGuiApplication.primaryScreen()
+        if screen is None:
+            self.resize(1600, 900)
+            return
+        avail = screen.availableGeometry()
+        w = min(1600, int(avail.width() * 0.9))
+        h = min(900, int(avail.height() * 0.9))
+        self.resize(w, h)
+        self.move(avail.x() + (avail.width() - w) // 2, avail.y() + (avail.height() - h) // 2)
+
+    def _on_a_screen(self) -> bool:
+        """True when the restored window's title bar area is on a connected screen."""
+        from PySide6.QtGui import QGuiApplication
+        from PySide6.QtCore import QPoint
+        top = self.frameGeometry().topLeft() + QPoint(60, 15)
+        return any(s.availableGeometry().contains(top) for s in QGuiApplication.screens())
 
     def _add_page(self, title: str, widget: QWidget):
         idx = self.stack.count()
