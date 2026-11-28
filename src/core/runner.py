@@ -616,7 +616,10 @@ class TrainingRunner:
         # injection above. Self-heals across engine re-clones. See engine_patches.py.
         try:
             from src.core.engine_patches import apply_engine_patches
-            apply_engine_patches(engine_dir, "neosr" if _is_neosr else "redux", log_callback)
+            # engine_patches logs bare lines; this log view needs the trailing newline
+            # (without it the summary ran into the next "[Fixed OTF]" line).
+            apply_engine_patches(engine_dir, "neosr" if _is_neosr else "redux",
+                                 lambda m: log_callback(m if m.endswith("\n") else m + "\n"))
         except Exception as e:
             log_callback(_t(f"[WARN] Application des patchs moteur échouée : {e}\n", f"[WARN] Engine patch application failed: {e}\n"))
 
@@ -852,7 +855,8 @@ class TrainingRunner:
         # re-apply the engine patches (idempotent) so the phase blend is present.
         try:
             from src.core.engine_patches import apply_engine_patches
-            apply_engine_patches(engine_dir, "redux", log_callback)
+            apply_engine_patches(engine_dir, "redux",
+                                 lambda m: log_callback(m if m.endswith("\n") else m + "\n"))
         except Exception:
             pass
         ok = False

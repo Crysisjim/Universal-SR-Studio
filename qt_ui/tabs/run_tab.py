@@ -1116,7 +1116,10 @@ class RunTab(QWidget):
 
     # USS status lines come from the runner/UI, not the engine — never let the log
     # formatter's buffer/draining swallow them (it eats non-timestamp lines).
-    _STATUS_RE = re.compile(r'^\s*(\[[A-Za-zÀ-ÿ]|>>|==|---|> Commande|🎛|🔍|✅|⚠|❌|\[SUCCES\]|\[STOP\])')
+    # At most 3 leading spaces: rich indents its wrapped continuation lines by ~29, and
+    # one starting with "[peak VRAM: …]" was taken for a status line, flushing the
+    # iteration record half-way (the rest of the losses then showed raw).
+    _STATUS_RE = re.compile(r'^ {0,3}(\[[A-Za-zÀ-ÿ]|>>|==|---|> Commande|🎛|🔍|✅|⚠|❌|\[SUCCES\]|\[STOP\])')
 
     def _on_runner_log(self, text):
         try:
