@@ -1616,7 +1616,6 @@ class ConfigTab(QWidget):
             "Unchecked: no EMA (decay 0), the raw model is saved."))
         g2.addWidget(self.chk_ema)
         self.fields["ema"] = QLineEdit("0.999"); self.fields["ema"].setFixedWidth(70)
-        self.fields["ema"].setToolTip(tr("Decay de l'EMA (0.999 par défaut).", "EMA decay (0.999 by default)."))
         g2.addWidget(self.fields["ema"]); g2.addStretch(1)
         self._ema_last = "0.999"
         self.chk_ema.toggled.connect(self._on_ema_toggled)
