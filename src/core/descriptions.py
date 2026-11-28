@@ -1992,7 +1992,9 @@ _FDAT_RD3_PRESETS = (
 
 REDUX_ARCH_FAMILIES = {
     # Catégorisation basée sur bench Redux 2026-05-19 (GTX 1080 Ti, scale=1)
-    "✨ Recommandé": ["span_s", "artcnn_r16f96", "lkfmixer_t", "swinir_s", "seemore_t", "compact", "realplksr", "omnisr"],
+    # 2.6.1: benchmark 2x 5000 it L1 (PULSE 40.14 > WSR compact 39.72 > SPAN 37.80 > SPANF3
+    # 37.38 dB), FDAT-RD3 small for quality / TensorRT, OmniSR = the default arch.
+    "✨ Recommandé": ["pulse", "wsr_compact", "spanf3", "span_s", "realplksr", "omnisr", "fdat_rd3_small", "artcnn_r16f96"],
     "🚀 Léger / Rapide": [
         "compact", "ultracompact", "superultracompact",
         "span", "span_s", "spanv2", "spanv2_f48", "spanf", "spanf3", "spanplus", "spanplus_s", "spanplus_st", "spanplus_sts",
@@ -2074,7 +2076,9 @@ NEOSR_ARCH_FAMILIES_EN = {
 }
 
 REDUX_ARCH_FAMILIES_EN = {
-    "✨ Recommended": ["span_s", "artcnn_r16f96", "lkfmixer_t", "swinir_s", "seemore_t", "compact", "realplksr", "omnisr"],
+    # 2.6.1: benchmark 2x 5000 it L1 (PULSE 40.14 > WSR compact 39.72 > SPAN 37.80 > SPANF3
+    # 37.38 dB), FDAT-RD3 small for quality / TensorRT, OmniSR = the default arch.
+    "✨ Recommended": ["pulse", "wsr_compact", "spanf3", "span_s", "realplksr", "omnisr", "fdat_rd3_small", "artcnn_r16f96"],
     "🚀 Light / Fast": REDUX_ARCH_FAMILIES["🚀 Léger / Rapide"],
     "🤖 Transformers / Attention": REDUX_ARCH_FAMILIES["🤖 Transformers / Attention"],
     "🎨 GAN / Restoration": ["esrgan", "esrgan_lite", "rcan", "rcan_l", "rcan_unshuffle", "artcnn_r16f96", "artcnn_r8f64", "artcnn_r8f48", "artcnn_r3f24", "scunet_aaf6aa"],
