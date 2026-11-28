@@ -111,6 +111,7 @@ class ReduxLogFormatter:
         self.psnr_points = []
         self.ssim_points = []
         self.extra_points = {}
+        self._det_note_shown = False
         self._reset_redux_buf()
 
     # ── state ───────────────────────────────────────────────────────────────────
@@ -292,7 +293,37 @@ class ReduxLogFormatter:
 
         return [line]
 
+    # PyTorch UserWarnings (stderr) land glued to the end of the current engine record.
+    _TORCH_WARN_RE = re.compile(r"\s*\S*\.py:\d+: UserWarning:.*", re.DOTALL)
+
     def _flush_redux_buf(self) -> str:
+        """Flush the pending record without the PyTorch warnings glued to it. With the
+        Deterministic option, every non-deterministic CUDA op printed a 300-character
+        warning into the log: they become one short note, shown once per run."""
+        note = ""
+        w = self._TORCH_WARN_RE.search(self._redux_buf or "")
+        if w:
+            self._redux_buf = self._redux_buf[:w.start()]
+            if "deterministic" in w.group(0) and not getattr(self, "_det_note_shown", False):
+                self._det_note_shown = True
+                note = ("\x1b[90m" + _t(
+                    "⚠ Mode déterministe : certaines opérations CUDA n'ont pas de version "
+                    "déterministe (avertissement PyTorch, sans gravité).",
+                    "⚠ Deterministic mode: some CUDA ops have no deterministic version "
+                    "(PyTorch warning, harmless).") + "\x1b[0m")
+        if self._redux_buf.strip():
+            out = self._flush_redux_buf_body()
+        else:  # the record was only the warning: reset the buffer like the body does
+            out = ""
+            self._redux_buf = ""
+            self._redux_buf_active = False
+            self._redux_buf_kind = ""
+            self._redux_buf_lines = 0
+        if out and note:
+            return out + "\n" + note
+        return out or note
+
+    def _flush_redux_buf_body(self) -> str:
         C = "\x1b[36m"; G = "\x1b[32m"; Y = "\x1b[33m"; X = "\x1b[0m"
         kind = self._redux_buf_kind
         time_str = self._redux_buf_time
@@ -578,7 +609,7 @@ class ReduxLogFormatter:
         if eta:
             parts.append(f"[ eta: {eta.group(1).strip()} ]")
 
-        _KEY_NAMES = {"total", "gan", "charbonnier", "ldl1", "ff", "focal", "real"}
+        _KEY_NAMES = {"total", "gan", "gan2", "charbonnier", "ldl1", "ff", "focal", "real"}
 
         def _abbrev_g(name: str) -> str:
             _MAP = {"charbonnier": "charb", "ldl1": "ldl1", "ff": "ff",
@@ -607,8 +638,6 @@ class ReduxLogFormatter:
             parts.append("[ " + " | ".join(loss_g_key) + " ]")
 
         line2_parts = []
-        if loss_g_detail:
-            line2_parts.append("[ " + " | ".join(loss_g_detail) + " ]")
         loss_d_pieces = []
         if ld_total:
             loss_d_pieces.append(f"d_total: {P}{ld_total.group(1)}{X}")
@@ -629,6 +658,14 @@ class ReduxLogFormatter:
         if gn_pieces:
             line2_parts.append("[ " + " | ".join(gn_pieces) + " ]")
 
-        if line2_parts:
-            return " ".join(parts) + " " + " ".join(line2_parts)
-        return " ".join(parts)
+        main = " ".join(parts + line2_parts)
+        if not loss_g_detail:
+            return main
+        # Secondary losses on their own indented, dimmed lines (6 per line): with many
+        # losses the record otherwise wrapped over several screen lines and the
+        # columns of the main line no longer lined up from one iteration to the next.
+        DIM = "\x1b[90m"
+        pad = " " * (len(time_str) + 9)  # under the "[time] INFO: " prefix
+        rows = [loss_g_detail[i:i + 6] for i in range(0, len(loss_g_detail), 6)]
+        detail = [f"{pad}{DIM}└{X} [ " + " | ".join(row) + " ]" for row in rows]
+        return main + "\n" + "\n".join(detail)
