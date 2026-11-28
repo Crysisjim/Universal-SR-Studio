@@ -1512,6 +1512,45 @@ class ConfigTab(QWidget):
         bf.setToolTip(tr("Type de l'AMP : bfloat16 au lieu de float16 (RTX 30+). Cochez d'abord AMP.",
                          "AMP dtype: bfloat16 instead of float16 (RTX 30+). Tick AMP first."))
 
+    @staticmethod
+    def _ema_value(text) -> float:
+        try:
+            return float(str(text).strip().replace(",", "."))
+        except ValueError:
+            return 0.0
+
+    def _on_ema_toggled(self, on):
+        """EMA checkbox: unchecked = decay 0 (field greyed), checked = last decay back."""
+        field = self.fields["ema"]
+        field.blockSignals(True)
+        if on:
+            field.setText(self._ema_last if self._ema_value(self._ema_last) > 0 else "0.999")
+        else:
+            if self._ema_value(field.text()) > 0:
+                self._ema_last = field.text().strip()
+            field.setText("0")
+        field.blockSignals(False)
+        field.setEnabled(on)
+        self._schedule_vram()
+
+    def _sync_ema_check(self, text=None):
+        """A loaded / typed decay of 0 unticks the checkbox (and greys the field).
+        While the user types (field focused) wait for editingFinished: "0" is the
+        first character of "0.99" and must not grey the field mid-typing."""
+        field = self.fields["ema"]
+        if text is None:
+            text = field.text()
+        elif field.hasFocus():
+            return
+        on = self._ema_value(text) > 0
+        if on:
+            self._ema_last = str(text).strip()
+        if self.chk_ema.isChecked() != on:
+            self.chk_ema.blockSignals(True)
+            self.chk_ema.setChecked(on)
+            self.chk_ema.blockSignals(False)
+            self.fields["ema"].setEnabled(on)
+
     def _page_advanced(self) -> QWidget:
         inner = QWidget(); v = QVBoxLayout(inner); v.setContentsMargins(6, 6, 6, 6); v.setSpacing(10)
         self._header(v, tr("Optimisations Système", "System Optimizations"))
@@ -1564,9 +1603,25 @@ class ConfigTab(QWidget):
         g2.addWidget(QLabel(tr("Init :", "Init:")))
         self.fields["sam_init"] = QLineEdit("-1"); self.fields["sam_init"].setFixedWidth(50)
         g2.addWidget(self.fields["sam_init"]); g2.addSpacing(20)
-        g2.addWidget(QLabel(tr("EMA :", "EMA:")))
+        # EMA on/off: the checkbox only drives the "ema" field (0 = no EMA, which both
+        # engines read as off), so configs, sidecars and reloads are unchanged.
+        self.chk_ema = QCheckBox("EMA")
+        self.chk_ema.setChecked(True)
+        self.chk_ema.setToolTip(tr(
+            "Moyenne mobile exponentielle des poids (modèle « _ema » sauvegardé).\n"
+            "Lisse et stabilise l'entraînement, mais adoucit un peu les détails fins.\n"
+            "Décochée : pas d'EMA (decay 0), le modèle brut est sauvegardé.",
+            "Exponential moving average of the weights (\"_ema\" model saved).\n"
+            "Smooths and stabilises training, but slightly softens fine detail.\n"
+            "Unchecked: no EMA (decay 0), the raw model is saved."))
+        g2.addWidget(self.chk_ema)
         self.fields["ema"] = QLineEdit("0.999"); self.fields["ema"].setFixedWidth(70)
+        self.fields["ema"].setToolTip(tr("Decay de l'EMA (0.999 par défaut).", "EMA decay (0.999 by default)."))
         g2.addWidget(self.fields["ema"]); g2.addStretch(1)
+        self._ema_last = "0.999"
+        self.chk_ema.toggled.connect(self._on_ema_toggled)
+        self.fields["ema"].textChanged.connect(self._sync_ema_check)
+        self.fields["ema"].editingFinished.connect(lambda: self._sync_ema_check(None))
 
         self._header(v, tr("Fonctions de Perte (Losses)", "Loss Functions"))
         v.addWidget(self._loss_panel())
