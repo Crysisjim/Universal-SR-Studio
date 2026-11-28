@@ -164,6 +164,9 @@ QCheckBox::indicator, QRadioButton::indicator {{ width: 18px; height: 18px; bord
     border-radius: 5px; background: {surface2}; }}
 QCheckBox::indicator:checked {{ background: {accent}; border: 1px solid {accent};
     image: url("{assets}/check.svg"); }}
+QCheckBox:disabled {{ color: {text_dim}; }}
+QCheckBox::indicator:disabled {{ background: {bg}; border: 1px solid {border}; }}
+QCheckBox::indicator:checked:disabled {{ background: {text_dim}; border: 1px solid {text_dim}; }}
 QRadioButton::indicator:checked {{ background: {accent}; border: 1px solid {accent}; }}
 QRadioButton::indicator {{ border-radius: 9px; }}
 

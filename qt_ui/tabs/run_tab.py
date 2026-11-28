@@ -521,6 +521,24 @@ class RunTab(QWidget):
         script = self.entries["script_path"].text().strip()
         return py, script, cfg
 
+    @staticmethod
+    def _engine_train_script(is_redux):
+        from src.core import engine_paths
+        root = engine_paths.redux_path() if is_redux else engine_paths.neosr_path()
+        return os.path.join(root, "train.py")
+
+    def load_saved_config(self, path, is_redux):
+        """Select the saved file and its engine for the next run."""
+        script = self._engine_train_script(is_redux)
+        for key, value in (("config_path", path), ("script_path", script)):
+            if self.entries[key].text() != value:
+                self.entries[key].setText(value)
+                self.settings.set(key, value)
+        if not self.is_busy():
+            self._read_config(path)
+        self._append(tr(f"[Config] Configuration enregistrée sélectionnée : {path}",
+                        f"[Config] Selected saved configuration: {path}") + "\n")
+
     def _align_script(self):
         """Point the Script line at the train.py matching the config's engine:
         .toml → NeoSR, .yml/.yaml → Redux. Runs on config change and before start, so a
@@ -551,18 +569,14 @@ class RunTab(QWidget):
         if script and os.path.isfile(script) and not mismatch:
             return
         try:
-            from src.core import engine_paths as ep
-            order = [ep.redux_path()] if want_redux else [ep.neosr_path()]
-            for root in order:
-                ts = os.path.join(root, "train.py")
-                if os.path.isfile(ts):
-                    if mismatch and script:
-                        self._append("[" + tr("Moteur", "Engine") + "] " + tr(
-                            f"Config {ext} → script ré-aligné sur {ts}",
-                            f"Config {ext} → script re-aligned to {ts}") + "\n")
-                    self.entries["script_path"].setText(ts)
-                    self.settings.set("script_path", ts)
-                    break
+            ts = self._engine_train_script(want_redux)
+            if os.path.isfile(ts):
+                if mismatch and script:
+                    self._append("[" + tr("Moteur", "Engine") + "] " + tr(
+                        f"Config {ext} → script ré-aligné sur {ts}",
+                        f"Config {ext} → script re-aligned to {ts}") + "\n")
+                self.entries["script_path"].setText(ts)
+                self.settings.set("script_path", ts)
             else:
                 if mismatch:
                     self.entries["script_path"].setText("")
@@ -947,7 +961,10 @@ class RunTab(QWidget):
     _GAN_AUTO_RE = re.compile(r"GAN auto start: when .*? over (\d+) validation.*?not before iteration (\d+)")
     _GAN_DELAYED_RE = re.compile(r"GAN delayed: .*?start at iteration (\d+)")
     _GAN_COUNT_RE = re.compile(r"GAN auto start: PSNR .*?(\d+)/(\d+) validation")
-    _GAN_STARTED_RE = re.compile(r"GAN starts at iteration (\d+)")
+    _GAN_STARTED_RE = re.compile(
+        r"(GAN auto start(?: needs validation with metrics:|: no PSNR metric in validation,) )?"
+        r"GAN starts at iteration (\d+)\b"
+    )
     _DEG_ON_RE = re.compile(r"(?:Phase degradations|Dégradations par phase) PSNR \S+ GAN activ")
     _DEG_STATE_RE = re.compile(r"OTF degradations: (PSNR profile|transition|GAN profile) \(GAN profile (\d+)%\)")
     _LPHASE_ON_RE = re.compile(r"(?:Phase losses|Losses par phase) PSNR \S+ GAN activ")
@@ -955,7 +972,10 @@ class RunTab(QWidget):
     _RESUME_RE = re.compile(r"\[Auto-Resume\] Resuming from|Resuming training from epoch")
     # After a resume past the GAN start nothing re-announces it: the phase profile
     # line or the discriminator losses of an iteration record give it away.
-    _GAN_RUNNING_RE = re.compile(r"OTF degradations: (?:GAN profile|transition)|l_g_gan|l_d_real")
+    _GAN_RUNNING_RE = re.compile(
+        r"OTF degradations: (?:GAN profile|transition)|"
+        r"\b(?:l_g_gan2?|l_d2?_real):\s*[-+]?(?:\d|\.\d|nan\b|inf\b)"
+    )
 
     def _phase_from_config(self, d):
         """Two-phase mode from the train options (traiNNer-redux delayed GAN patch)."""
@@ -1025,12 +1045,20 @@ class RunTab(QWidget):
                 self._gan_min = int(m.group(2))
             elif kind == "delayed":
                 self._gan_fixed = int(m.group(1))
+                self._gan_count = self._gan_min = None
             elif kind == "count":
                 self._gan_count = (int(m.group(1)), int(m.group(2)))
             elif kind == "started":
-                self._phase = "gan"; self._gan_from = int(m.group(1))
+                iteration = int(m.group(2))
+                if m.group(1):
+                    # The engine announced a fallback schedule after disabling auto start.
+                    self._gan_count = self._gan_min = None
+                    self._gan_fixed = iteration
+                else:
+                    self._phase = "gan"; self._gan_from = iteration
             elif kind == "running" and self._phase == "psnr":
                 self._phase = "gan"
+                self._gan_from = self._gan_fixed if not self._gan_count else None
             else:
                 continue
             changed = True
@@ -1082,7 +1110,7 @@ class RunTab(QWidget):
             color = _PHASE_GAN
             txt = tr("Phase : GAN", "Phase: GAN")
             if self._gan_from:
-                txt += tr(f"  ·  depuis {sp(self._gan_from)}", f"  ·  since {sp(self._gan_from)}")
+                txt += tr(f" · depuis {sp(self._gan_from)}", f" · since {sp(self._gan_from)}")
         else:
             color = _PHASE_PSNR
             txt = tr("Phase : PSNR", "Phase: PSNR")
@@ -1091,7 +1119,7 @@ class RunTab(QWidget):
                 if self._gan_min:
                     txt += f"  (≥ {sp(self._gan_min)})"
             elif self._gan_fixed:
-                txt += tr(f"  ·  GAN à {sp(self._gan_fixed)}", f"  ·  GAN at {sp(self._gan_fixed)}")
+                txt += tr(f" · GAN à {sp(self._gan_fixed)}", f" · GAN at {sp(self._gan_fixed)}")
         self.lbl_phase.setText(txt)
         self.lbl_phase.setFixedHeight(26)
         self.lbl_phase.setStyleSheet(f"background:{color}; color:#fff; border-radius:6px; "

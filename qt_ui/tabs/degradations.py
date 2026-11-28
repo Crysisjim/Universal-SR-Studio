@@ -391,7 +391,7 @@ def pil_to_pixmap(im) -> QPixmap:
 
 
 class _PreviewWorker(QThread):
-    done = Signal(object, object, str)
+    done = Signal(object, object, str, bool)
     fail = Signal(str)
 
     def __init__(self, src, cfg, scale):
@@ -401,14 +401,15 @@ class _PreviewWorker(QThread):
         try:
             from PIL import Image
             from src.core.otf_preview import apply_otf_pipeline, preview_fixed_file
-            if self.cfg.get("otf_mode") == "fixed":
+            fixed = self.cfg.get("otf_mode") == "fixed"
+            if fixed:
                 hq, lq, log = preview_fixed_file(self.src, self.cfg, self.scale, self.cfg["patch_size"])
             else:
                 hq = Image.open(self.src).convert("RGB")
                 if max(hq.size) > 768:
                     hq.thumbnail((768, 768), Image.LANCZOS)
                 lq, log = apply_otf_pipeline(hq, self.cfg, scale=self.scale)
-            self.done.emit(hq, lq, str(log))
+            self.done.emit(hq, lq, str(log), fixed)
         except Exception as e:
             self.fail.emit(str(e))
 
@@ -462,6 +463,7 @@ class DegradationsTab(QWidget):
         self.worker = None
 
         self._last_hq = self._last_lq = None
+        self._last_fixed = False
 
         # Phase degradations: profile 0 = PSNR phase, 1 = GAN phase. The widgets show
         # the active profile; the other one is kept as a snapshot.
@@ -510,10 +512,9 @@ class DegradationsTab(QWidget):
         root.addWidget(self._tab_stack, 2)
         self._fixed_defaults = {key: getter() for key, getter in self._getters.items()
                                 if key.startswith("fixed_")}
+        root.addWidget(self._preview_panel(), 3)
         self.mode.currentIndexChanged.connect(self._on_mode_change)
         self._on_mode_change(0)
-
-        root.addWidget(self._preview_panel(), 3)
 
         # Panel backgrounds + severity buttons are now driven by the global theme QSS
         # (objectNames degtabs / degcol / degprev / sevbtn) so they adapt to dark/light.
@@ -526,6 +527,9 @@ class DegradationsTab(QWidget):
     def eventFilter(self, obj, ev):
         if ev.type() == QEvent.Wheel and isinstance(obj, (QSlider, QComboBox)):
             return True  # eat the wheel event
+        if (ev.type() == QEvent.Resize and self._last_hq is not None
+                and obj in (self.hq_lbl, self.lq_lbl)):
+            self._draw_preview()
         return super().eventFilter(obj, ev)
 
     def _on_mode_change(self, index):
@@ -534,6 +538,9 @@ class DegradationsTab(QWidget):
         self._tab_stack.setCurrentIndex(index)
         self._random_controls.setVisible(index == 0)
         self._fixed_info.setVisible(index == 1)
+        # Reserve room for 2x display of the common 128-pixel HQ crop.
+        for label in (self.hq_lbl, self.lq_lbl):
+            label.setMinimumHeight(256 if index == 1 else 220)
 
     def _build_fixed_tabs(self):
         def gate(label, key):
@@ -1023,15 +1030,16 @@ class DegradationsTab(QWidget):
 
         imgs = QHBoxLayout(); imgs.setSpacing(14); v.addLayout(imgs, 1)
         self.hq_lbl = QLabel(tr("(Aucune image)", "(No image)")); self.hq_lbl.setAlignment(Qt.AlignCenter)
-        self.hq_lbl.setMinimumHeight(220); self.hq_lbl.setStyleSheet("color:#666;")
+        self.hq_lbl.setStyleSheet("color:#666;")
         self.lq_lbl = QLabel(""); self.lq_lbl.setAlignment(Qt.AlignCenter)
-        self.lq_lbl.setMinimumHeight(220)
         self.hq_res = QLabel(""); self.lq_res = QLabel("")
         for col, title, lbl, res in (("#2ecc71", tr("Source (HQ)", "Source (HQ)"), self.hq_lbl, self.hq_res),
                                      ("#e67e22", tr("Résultat OTF (LQ)", "OTF Result (LQ)"), self.lq_lbl, self.lq_res)):
             c = QVBoxLayout()
             tt = QLabel(title); tt.setStyleSheet(f"color:{col}; font-weight:700;"); tt.setAlignment(Qt.AlignCenter)
             res.setStyleSheet("color:#888; font-size:11px;"); res.setAlignment(Qt.AlignCenter)
+            lbl.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Ignored)
+            lbl.installEventFilter(self)
             c.addWidget(tt); c.addWidget(res); c.addWidget(lbl, 1)
             imgs.addLayout(c, 1)
         self.log_lbl = QLabel(""); self.log_lbl.setStyleSheet("color:#888; font-size:11px;")
@@ -1078,25 +1086,42 @@ class DegradationsTab(QWidget):
         if getattr(self, "worker", None) is not None and self.worker.isRunning():
             return
         scale = int(self.scale.text())
-        self.log_lbl.setText(tr("⏳ Génération…", "⏳ Generating…"))
-        self.worker = _PreviewWorker(src, self._preview_settings(), scale)
+        cfg = self._preview_settings()
+        self.log_lbl.setText(
+            tr("⏳ Démarrage du moteur (~10 s)…", "⏳ Starting the engine (~10 s)…")
+            if cfg.get("otf_mode") == "fixed" else tr("⏳ Génération…", "⏳ Generating…")
+        )
+        self.worker = _PreviewWorker(src, cfg, scale)
         self.worker.done.connect(self._show)
         self.worker.fail.connect(lambda e: self.log_lbl.setText(f"❌ {e}"))
         self.worker.start()
 
-    def _show(self, hq, lq, log):
-        from PIL import Image
+    def _show(self, hq, lq, log, fixed):
         self._last_hq, self._last_lq = hq, lq
-        target = (self.hq_lbl.width() or 360, self.hq_lbl.height() or 220)
-        hq_t = hq.copy(); hq_t.thumbnail(target, Image.LANCZOS)
-        lq_t = lq.copy().resize(hq_t.size, Image.NEAREST)
-        self.hq_lbl.setPixmap(pil_to_pixmap(hq_t))
-        self.lq_lbl.setPixmap(pil_to_pixmap(lq_t))
+        self._last_fixed = fixed
+        self._draw_preview()
         self.hq_res.setText(f"{hq.size[0]}×{hq.size[1]}")
         self.lq_res.setText(f"{lq.size[0]}×{lq.size[1]}")
         self.log_lbl.setText(log[:200])
         self.log_lbl.setToolTip(log)
-        self.worker = None
+
+    def _draw_preview(self):
+        from PIL import Image
+
+        hq, lq = self._last_hq, self._last_lq
+        target = (min(self.hq_lbl.contentsRect().width(), self.lq_lbl.contentsRect().width()),
+                  min(self.hq_lbl.contentsRect().height(), self.lq_lbl.contentsRect().height()))
+        if min(target) <= 0:
+            return
+        factor = min(target[0] // hq.width, target[1] // hq.height)
+        if self._last_fixed and factor > 1:
+            hq_t = hq.resize((hq.width * factor, hq.height * factor), Image.NEAREST)
+        else:
+            hq_t = hq.copy()
+            hq_t.thumbnail(target, Image.LANCZOS)
+        lq_t = lq.resize(hq_t.size, Image.NEAREST)
+        self.hq_lbl.setPixmap(pil_to_pixmap(hq_t))
+        self.lq_lbl.setPixmap(pil_to_pixmap(lq_t))
 
     def _zoom(self):
         if self._last_lq is None:
@@ -1114,6 +1139,8 @@ class DegradationsTab(QWidget):
         dlg.exec()
 
     def _test_gt_val(self):
+        if self.worker is not None and self.worker.isRunning():
+            return
         # Use the configured Val GT folder directly; only ask if unset
         folder = self.settings.get("ds_val_gt", "") or ""
         if not folder or not os.path.isdir(folder):

@@ -604,7 +604,7 @@ def estimate_vram(
     scale: int = 2,
     unshuffle_mod: bool = True,
 ) -> float:
-    """Estimate peak VRAM (GB), as the training log shows it (torch reserved memory).
+    """Estimate peak VRAM (GB).
 
     FDAT-RD/RD3: generator calibration (FDAT_RD_GEN). Other archs: base * (batch/4) *
     (patch/64)^1.5. losses / discs (engine type names) then add their measured cost
@@ -622,7 +622,11 @@ def estimate_vram(
         if use_checkpoint:
             gen *= 1.0 - CHECKPOINT_GEN_VRAM_SAVING
         base = FDAT_RD_FIXED_GB + gen + FDAT_RD_LOSS_ACT_GB * (bf * (hr / 240.0) ** 2) ** _ACT_EXP
-        base += VRAM_LOG_OFFSET_GB
+        # The older RD calibration includes cuDNN/cache reservations. RD3's GUI
+        # training log reports peak allocated VRAM (3.62 GB in gui_test_maxopts);
+        # the inherited 3.6 GB reservation surcharge doubled that estimate.
+        if a in FDAT_RD_FULLRES_TIME:
+            base += VRAM_LOG_OFFSET_GB
         if full:
             base += FDAT_RD_FULLRES_VAL_GB * FDAT_RD_GEN[a][0] / FDAT_RD_GEN["fdat_rd_medium"][0]
     elif a in _MEASURED_VRAM:

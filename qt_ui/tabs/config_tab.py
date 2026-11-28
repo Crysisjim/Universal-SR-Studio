@@ -400,6 +400,8 @@ class _PerfBars(QFrame):
 
 
 class ConfigTab(QWidget):
+    config_saved = Signal(str, bool)  # Saved path, Redux engine.
+
     def __init__(self, settings, parent=None):
         super().__init__(parent)
         self.settings = settings
@@ -1128,8 +1130,6 @@ class ConfigTab(QWidget):
             if key in ("metric_dists", "metric_topiq"):
                 # NeoSR-only : Redux ignore ces métriques (val.metrics figé à psnr/ssim
                 # côté moteur) — griser plutôt que laisser une case sans effet.
-                chk.setToolTip(tr("NeoSR uniquement (ignoré par TraiNNer-Redux).",
-                                   "NeoSR only (ignored by TraiNNer-Redux)."))
                 self._metric_checks_neosr_only.append(chk)
         # USRS texture metrics (Redux): texture / edges / grain MAE + HF detail / sharpness
         chk = QCheckBox(tr("Texture / Netteté (USRS)", "Texture / Sharpness (USRS)")); chk.setChecked(True)
@@ -2333,6 +2333,7 @@ class ConfigTab(QWidget):
         uniquement, ces cases n'ont donc aucun effet côté Redux."""
         for chk in getattr(self, "_metric_checks_neosr_only", []):
             chk.setEnabled(not is_redux)
+            chk.setToolTip(tr("NeoSR uniquement", "NeoSR only") if is_redux else "")
         # Match Colors (LQ->GT) only exists in NeoSR: traiNNer-redux has no such option.
         mc = self.fields.get("match_lq_colors")
         if mc is not None:
@@ -3484,6 +3485,8 @@ class ConfigTab(QWidget):
                 self._write_ui_sidecar(path)
             if quiet and ok:
                 return path
+            if ok:
+                self.config_saved.emit(path, is_redux)
             QMessageBox.information(self, "Config", ("✅ " if ok else "❌ ") + str(msg))
             return path if ok else None
         except Exception as e:

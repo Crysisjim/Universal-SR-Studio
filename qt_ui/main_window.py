@@ -82,8 +82,12 @@ class MainWindow(QMainWindow):
         # Same names + order + emoji as the CustomTkinter app (app.py).
         from qt_ui.i18n import tr
         self._add_page("🧙 " + tr("Assistant", "Assistant"), self._make("qt_ui.tabs.assistant_tab", "AssistantTab"))
-        self._add_page("📝 " + tr("Configuration", "Configuration"), self._make("qt_ui.tabs.config_tab", "ConfigTab"))
-        self._add_page("🚀 " + tr("Entraînement", "Training"), self._make("qt_ui.tabs.run_tab", "RunTab"))
+        config_tab = self._make("qt_ui.tabs.config_tab", "ConfigTab")
+        self._add_page("📝 " + tr("Configuration", "Configuration"), config_tab)
+        run_tab = self._make("qt_ui.tabs.run_tab", "RunTab")
+        self._add_page("🚀 " + tr("Entraînement", "Training"), run_tab)
+        if hasattr(config_tab, "config_saved") and hasattr(run_tab, "load_saved_config"):
+            config_tab.config_saved.connect(run_tab.load_saved_config)
         self._add_page("🔧 " + tr("Outils", "Tools"), self._make("qt_ui.tabs.tools_tab", "ToolsTab"))
         self._add_page("📋 " + tr("File d'attente", "Queue"), self._make("qt_ui.tabs.queue_tab", "QueueTab"))
         self._settings_index = len(self._nav_buttons)  # index de la page Réglages (pour le startup fresh)
