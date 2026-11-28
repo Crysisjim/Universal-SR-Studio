@@ -1155,11 +1155,17 @@ class RunTab(QWidget):
         except Exception:
             pass
         if self._fmt is not None and self._STATUS_RE.match(text):
-            # flush any pending engine record first so the last iter still shows
+            # flush any pending engine record first so the last iter still shows —
+            # except mid-iteration: an app line (e.g. Soft Stop) can land between the
+            # wrapped lines of one record; flushing then showed the rest raw. The
+            # record completes itself (scale_g / scale_d) and prints just below.
             try:
-                flushed = self._fmt.flush()
-                if flushed:
-                    self._append_ansi(flushed)
+                mid_iter = (getattr(self._fmt, "_redux_buf_active", False)
+                            and getattr(self._fmt, "_redux_buf_kind", "") == "iter")
+                if not mid_iter:
+                    flushed = self._fmt.flush()
+                    if flushed:
+                        self._append_ansi(flushed)
             except Exception:
                 pass
             self._append(text)

@@ -197,8 +197,9 @@ class ReduxLogFormatter:
 
         if getattr(self, '_neosr_val_active', False):
             stripped = re.sub(r'[\x1b\033]\[[0-9;]*m', '', line)
-            m_psnr = re.search(r'psnr:\s*([0-9.]+)', stripped, re.IGNORECASE)
-            m_ssim = re.search(r'ssim:\s*([0-9.]+)', stripped, re.IGNORECASE)
+            # NeoSR pads the value with dots ("34.0930........ Best: …"): take the number only.
+            m_psnr = re.search(r'psnr:\s*(\d+(?:\.\d+)?)', stripped, re.IGNORECASE)
+            m_ssim = re.search(r'ssim:\s*(\d+(?:\.\d+)?)', stripped, re.IGNORECASE)
             if m_psnr:
                 self._neosr_val_psnr = m_psnr.group(1)
             if m_ssim:
@@ -533,6 +534,7 @@ class ReduxLogFormatter:
             return ""
         try:
             pf = float(psnr_v)
+            self.psnr_points.append((self.current_iter, pf))  # Metrics graph history
             if pf > 0 and pf > self.best_psnr:
                 self.best_psnr = pf
                 self.best_psnr_iter = self.current_iter
@@ -541,6 +543,7 @@ class ReduxLogFormatter:
         if ssim_v:
             try:
                 sf = float(ssim_v)
+                self.ssim_points.append((self.current_iter, sf))
                 if sf > 0 and sf > self.best_ssim:
                     self.best_ssim = sf
                     self.best_ssim_iter = self.current_iter
@@ -634,6 +637,10 @@ class ReduxLogFormatter:
                 loss_g_key.append(piece)
             else:
                 loss_g_detail.append(piece)
+        if len(loss_g_detail) <= 3:
+            # Few losses (e.g. plain L1): everything stays on the one main line.
+            loss_g_key += loss_g_detail
+            loss_g_detail = []
         if loss_g_key:
             parts.append("[ " + " | ".join(loss_g_key) + " ]")
 
