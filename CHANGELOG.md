@@ -83,6 +83,8 @@ new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
 - **CUDA graph training** option (System / Advanced, TraiNNer-Redux).
 - The **Seed** field is written to the TraiNNer-Redux config (the run was always random).
 - A fresh config raises **no alert**: batch 8 x accumulate 4, OTF JPEG 50-95, OmniSR.
+- **Recommended** architectures (TraiNNer-Redux) updated from the 2.6.1 benchmark: PULSE,
+  WSR compact, SPANF3, SPAN-S, RealPLKSR, OmniSR, FDAT-RD3 small, ArtCNN.
 - **VRAM / speed estimate**: FDAT-RD3 with GAN (7.2 -> 3.6 GB, measured 3.6), PULSE at large
   batch / patch (2,500 it/s and 24.7 GB -> 1.9 it/s and 2.6 GB, measured 1.7 and 2.55), and
   the new architectures calibrated on measured runs.
@@ -98,7 +100,7 @@ new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
   on dimmed lines below), the "good luck" start line is back, engine patches are one line
   (`Engine patches active: N/N`, details in `usrs_patches.log`), PyTorch's "deterministic"
   warnings become one note, long paths are no longer split, a Soft Stop no longer cuts an
-  iteration line, and `[SUCCESS]` has its own line.
+  iteration line, `[SUCCESS]` has its own line, and the speed / ETA columns keep a fixed width.
 - Loss G / Loss D cards and the Metrics graph follow every run (one point per iteration);
   NeoSR validation fills Best PSNR / SSIM and the graph.
 - Last French-only texts translated (Save dialog, VGG layers, Depth/Group, MoTSR, LMDB
@@ -195,6 +197,8 @@ et export.
 - Le champ **Seed** est écrit dans la config TraiNNer-Redux (le run était toujours aléatoire).
 - Une config neuve ne déclenche **aucune alerte** : batch 8 x accumulate 4, JPEG OTF 50-95,
   OmniSR.
+- Architectures **recommandées** (TraiNNer-Redux) mises à jour d'après le benchmark 2.6.1 :
+  PULSE, WSR compact, SPANF3, SPAN-S, RealPLKSR, OmniSR, FDAT-RD3 small, ArtCNN.
 - **Estimation VRAM / vitesse** : FDAT-RD3 avec GAN (7,2 -> 3,6 Go, mesuré 3,6), PULSE en
   grand batch / patch (2 500 it/s et 24,7 Go -> 1,9 it/s et 2,6 Go, mesuré 1,7 et 2,55), et
   les nouvelles archis calibrées sur des runs mesurés.
@@ -213,7 +217,8 @@ et export.
   de départ « good luck » est de retour, les patchs moteur tiennent sur une ligne
   (`Engine patches active: N/N`, détail dans `usrs_patches.log`), les avertissements
   « deterministic » de PyTorch deviennent une seule note, les longs chemins ne sont plus
-  coupés, un Soft Stop ne coupe plus une ligne d'itération, et `[SUCCESS]` a sa propre ligne.
+  coupés, un Soft Stop ne coupe plus une ligne d'itération, `[SUCCESS]` a sa propre ligne, et
+  les colonnes vitesse / ETA gardent une largeur fixe.
 - Les cartes Loss G / Loss D et le graphe Métriques suivent chaque run (un point par
   itération) ; la validation NeoSR remplit Best PSNR / SSIM et le graphe.
 - Derniers textes uniquement en français traduits (fenêtre d'enregistrement, couches VGG,
