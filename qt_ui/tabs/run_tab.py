@@ -1147,7 +1147,9 @@ class RunTab(QWidget):
     # At most 3 leading spaces: rich indents its wrapped continuation lines by ~29, and
     # one starting with "[peak VRAM: …]" was taken for a status line, flushing the
     # iteration record half-way (the rest of the losses then showed raw).
-    _STATUS_RE = re.compile(r'^ {0,3}(\[[A-Za-zÀ-ÿ]|>>|==|---|> Commande|🎛|🔍|✅|⚠|❌|\[SUCCES\]|\[STOP\])')
+    # Leading newlines allowed: the runner sends "\n[SUCCESS] Training finished.\n",
+    # which otherwise went to the formatter and was glued to "Training stopped …".
+    _STATUS_RE = re.compile(r'^[\r\n]* {0,3}(\[[A-Za-zÀ-ÿ]|>>|==|---|> Commande|🎛|🔍|✅|⚠|❌|\[SUCCES\]|\[STOP\])')
 
     def _on_runner_log(self, text):
         try:
