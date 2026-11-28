@@ -622,14 +622,17 @@ class ReduxLogFormatter:
             iter_clean = it.group(1).rstrip(",")
             parts.append(f"[ epoch: {O}{ep.group(1):>3}{X} ] [ iter: {G}{iter_clean:>7}{X} ]")
         if perf:
-            parts.append(f"[ perf: {Y}{perf.group(1)} it/s{X} ]")
+            # Same for the speed: 9.874 vs 10.113 it/s.
+            parts.append(f"[ perf: {Y}{perf.group(1):>6} it/s{X} ]")
         if lr:
             try:
                 parts.append(f"[ lr: {BR}{float(lr.group(1)):.2e}{X} ]")
             except ValueError:
                 parts.append(f"[ lr: {BR}{lr.group(1)}{X} ]")
         if eta:
-            parts.append(f"[ eta: {eta.group(1).strip()} ]")
+            # Fixed width: "1 day, 9:52:21" vs "1 day, 10:03:45" shifted the rest of the
+            # line by one character from one iteration to the next.
+            parts.append(f"[ eta: {eta.group(1).strip():<15} ]")
 
         _KEY_NAMES = {"total", "gan", "gan2", "charbonnier", "ldl1", "ff", "focal", "real"}
 
