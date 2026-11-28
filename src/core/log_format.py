@@ -112,6 +112,7 @@ class ReduxLogFormatter:
         self.ssim_points = []
         self.extra_points = {}
         self._det_note_shown = False
+        self._eta_w = 0
         self._reset_redux_buf()
 
     # ── state ───────────────────────────────────────────────────────────────────
@@ -632,7 +633,12 @@ class ReduxLogFormatter:
         if eta:
             # Fixed width: "1 day, 9:52:21" vs "1 day, 10:03:45" shifted the rest of the
             # line by one character from one iteration to the next.
-            parts.append(f"[ eta: {eta.group(1).strip():<15} ]")
+            # Width = the longest ETA seen in this run ("warming up" excluded): short
+            # runs stay tight, long ones stay aligned once "1 day, …" appears.
+            eta_s = eta.group(1).strip()
+            if eta_s != "warming up":
+                self._eta_w = max(getattr(self, "_eta_w", 0), len(eta_s))
+            parts.append(f"[ eta: {eta_s:<{getattr(self, '_eta_w', 0)}} ]")
 
         _KEY_NAMES = {"total", "gan", "gan2", "charbonnier", "ldl1", "ff", "focal", "real"}
 
