@@ -10,7 +10,7 @@
 *Changes since v2.6.0.* v2.6.1 moves the app to the latest traiNNer-redux engine and its
 new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
 
-### 1. New engine and runtime
+### 1. traiNNer-redux engine updated to the latest version, new runtime
 - **traiNNer-redux master** (bb66bb8c, Nov. 2026) instead of the October 2026 pin:
   rewritten training loop, CUDA graph training (`use_cuda_graph`), compiled losses,
   faster Windows data loading, non-finite steps skipped on the GPU, FlexAttention
@@ -20,14 +20,14 @@ new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
   NVIDIA driver" message (CUDA 11.8 builds are gone).
 - Triton needs the CPython headers, which the portable Python lacks: the installer adds
   them (bundled in the exe, or the official NuGet `python` package).
-- **All USRS features ported to the new engine**: second discriminator, delayed / automatic
+- **All USRS features ported to the updated engine**: second discriminator, delayed / automatic
   GAN start, phase losses and phase degradations, generator auxiliary losses (TFDAT v2),
   Soft Stop, SpanC multi-scale. Patches now native upstream were dropped.
-- **GTX 10xx (Pascal) fixes** for the new engine: OTF without AMP crashed, compiled losses
+- **GTX 10xx (Pascal) fixes** for the updated engine: OTF without AMP crashed, compiled losses
   and the DySample Triton kernel need sm_70+ and now fall back automatically.
 - **MambaIR kernel** (`mamba_ssm`) rebuilt for PyTorch 2.14.
 - Trained models stay compatible: SPAN / SPAN-S / SPAN+ / SPANF3 weights give bit-identical
-  output on the new engine.
+  output on the updated engine.
 - **NeoSR GAN fixed** (upstream bugs, patched by the app): the generator's adversarial loss
   carried no gradient, so NeoSR GAN runs trained like PSNR runs, and the discriminator ran
   without its spectral-norm update (losses around 1e6). Gradient accumulation also counted
@@ -124,7 +124,7 @@ new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
 et son nouvel environnement (PyTorch 2.14, Triton), et ajoute des outils dataset, recette
 et export.
 
-### 1. Nouveau moteur et environnement
+### 1. Moteur traiNNer-redux mis à jour vers la dernière version, nouvel environnement
 - **traiNNer-redux master** (bb66bb8c, nov. 2026) au lieu de l'épingle d'octobre 2026 :
   boucle d'entraînement réécrite, entraînement en CUDA graph (`use_cuda_graph`), pertes
   compilées, chargement des données plus rapide sous Windows, pas non finis sautés sur le
@@ -134,16 +134,16 @@ et export.
   clair « mettez à jour le driver NVIDIA » (plus de build CUDA 11.8).
 - Triton a besoin des en-têtes CPython, absents du Python portable : l'installeur les ajoute
   (embarqués dans l'exe, ou paquet NuGet officiel `python`).
-- **Toutes les fonctions USRS portées sur le nouveau moteur** : second discriminateur,
+- **Toutes les fonctions USRS portées sur le moteur mis à jour** : second discriminateur,
   démarrage du GAN différé / automatique, pertes et dégradations par phase, pertes
   auxiliaires du générateur (TFDAT v2), Soft Stop, multi-échelle SpanC. Les patchs devenus
   natifs upstream ont été retirés.
-- **Correctifs GTX 10xx (Pascal)** pour le nouveau moteur : l'OTF sans AMP plantait ; les
+- **Correctifs GTX 10xx (Pascal)** pour le moteur mis à jour : l'OTF sans AMP plantait ; les
   pertes compilées et le noyau Triton DySample demandent sm_70+ et se désactivent
   automatiquement.
 - **Kernel MambaIR** (`mamba_ssm`) recompilé pour PyTorch 2.14.
 - Les modèles entraînés restent compatibles : les poids SPAN / SPAN-S / SPAN+ / SPANF3
-  donnent une sortie identique au bit près sur le nouveau moteur.
+  donnent une sortie identique au bit près sur le moteur mis à jour.
 - **GAN NeoSR corrigé** (bugs upstream, patchés par l'app) : la perte adversariale du
   générateur n'avait aucun gradient, donc les entraînements GAN NeoSR se comportaient comme
   des entraînements PSNR, et le discriminateur tournait sans mise à jour de sa norme
