@@ -253,6 +253,13 @@ class ReduxLogFormatter:
             self._redux_buf_active = True
             self._redux_buf_lines = 1
             self._redux_buf_kind = "iter" if is_iter else ("suppress" if is_suppress else "info")
+            # Width of rich's message column, measured on this first line: from the
+            # message start to the right-aligned "file.py:N" source column.
+            self._redux_prev_seg = content
+            self._redux_wrap_w = 0
+            src_m = re.search(r"\s+(\w+\.py:\d+)\s*$", line)
+            if src_m:
+                self._redux_wrap_w = src_m.start(1) - m.start(4) - 1
             return output_lines
 
         if self._redux_buf_active:
@@ -263,7 +270,16 @@ class ReduxLogFormatter:
             if not stripped:
                 return []
             self._redux_buf_lines += 1
-            self._redux_buf += " " + stripped
+            # rich folds a word longer than the column into full-width pieces with no
+            # space (a path: "…net_g_ema_201.safetenso" + "rs"): rejoin those without
+            # the space. A line wrapped at a space always contains a space itself.
+            prev = getattr(self, "_redux_prev_seg", "")
+            wrap_w = getattr(self, "_redux_wrap_w", 0)
+            if wrap_w and len(prev) == wrap_w and " " not in prev:
+                self._redux_buf += stripped
+            else:
+                self._redux_buf += " " + stripped
+            self._redux_prev_seg = stripped
             if self._redux_buf_kind == "iter":
                 has_scale_d = bool(re.search(r"scale_d:\s*[0-9.eE+\-]+", self._redux_buf))
                 # No discriminator yet (PSNR phase / delayed GAN): scale_g is the last
