@@ -1164,8 +1164,8 @@ class RunTab(QWidget):
                             and getattr(self._fmt, "_redux_buf_kind", "") == "iter")
                 if not mid_iter:
                     flushed = self._fmt.flush()
-                    if flushed:
-                        self._append_ansi(flushed)
+                    if flushed:  # own line ("… Time consumed … [SUCCESS]" was glued)
+                        self._append_ansi(flushed if flushed.endswith("\n") else flushed + "\n")
             except Exception:
                 pass
             self._append(text)
@@ -1257,18 +1257,16 @@ class RunTab(QWidget):
             self.cards["LR"].setText(str(m["lr"]))
         if "eta" in m:
             self.cards["FIN ESTIMÉE"].setText(str(m["eta"]))
-        if "loss_g" in m:
-            self.cards["LOSS G"].setText(self._fmt_loss(m["loss_g"]))
-            if cur is not None:
+        # The formatter keeps its last parsed record, and this runs for every log line:
+        # add one graph point per iteration only (532 duplicate points for 6 records).
+        for key, hist_key, card in (("loss_g", "loss", "LOSS G"), ("loss_d", "loss_d", "LOSS D")):
+            if key not in m:
+                continue
+            self.cards[card].setText(self._fmt_loss(m[key]))
+            hist = self.hist[hist_key]
+            if cur is not None and (not hist or hist[-1][0] != cur):
                 try:
-                    self.hist["loss"].append((cur, float(m["loss_g"])))
-                except (ValueError, TypeError):
-                    pass
-        if "loss_d" in m:
-            self.cards["LOSS D"].setText(self._fmt_loss(m["loss_d"]))
-            if cur is not None:
-                try:
-                    self.hist["loss_d"].append((cur, float(m["loss_d"])))
+                    hist.append((cur, float(m[key])))
                 except (ValueError, TypeError):
                     pass
 
