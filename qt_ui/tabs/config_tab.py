@@ -1067,10 +1067,11 @@ class ConfigTab(QWidget):
         self._header(v, tr("Hyperparamètres", "Hyperparameters"))
         # Batch / Accumulate / Patch — sliders + value box (3 colonnes)
         g = QGridLayout(); g.setHorizontalSpacing(22); v.addLayout(g)
-        self.fields["batch_size"] = _SliderBox("Batch Size", 1, 64, 1, 4)
+        # Defaults 8 x 4 = effective batch 32 (the "< 32" alert; Discord: batch >= 32).
+        self.fields["batch_size"] = _SliderBox("Batch Size", 1, 64, 1, 8)
         self.fields["batch_size"].valueChangedF.connect(self._schedule_vram)
         g.addWidget(self.fields["batch_size"], 0, 0)
-        self.fields["accumulate"] = _SliderBox("Accumulate", 1, 32, 1, 1)
+        self.fields["accumulate"] = _SliderBox("Accumulate", 1, 32, 1, 4)
         self.fields["accumulate"].valueChangedF.connect(self._schedule_vram)
         g.addWidget(self.fields["accumulate"], 0, 1)
         self.fields["patch_size"] = _SliderBox("Patch Size", 32, 512, 8, 64)
@@ -2491,6 +2492,10 @@ class ConfigTab(QWidget):
         self.arch_combo.clear(); self.arch_combo.addItems(archs)
         if cur in archs:
             self.arch_combo.setCurrentText(cur)
+        elif not cur and "omnisr" in archs:
+            # First display: a recommended arch that is not in the light family (the
+            # alphabetical first one, artcnn_r16f96, raised the "light arch + OTF" alert).
+            self.arch_combo.setCurrentText("omnisr")
         self.arch_combo.blockSignals(False)
         self._on_arch_change()
 

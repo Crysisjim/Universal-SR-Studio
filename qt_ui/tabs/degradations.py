@@ -72,7 +72,9 @@ _TABS = [
         "right": [
             ("h", "Compression"),
             ("s", "JPEG Prob", "jpeg_prob", 1.0, 1.0, 0.01),
-            ("r", "JPEG Range", "jpeg_range", "30,95"),
+            # min 50 (= the Medium preset): below 40 the default config raised the
+            # "heavy JPEG blocking" alert.
+            ("r", "JPEG Range", "jpeg_range", "50,95"),
             ("s", "Gray Noise", "gray_noise_prob", 0.4, 1.0, 0.01),
             ("s", "Sinc (Ringing)", "final_sinc_prob", 0.8, 1.0, 0.01),
         ],
@@ -95,7 +97,7 @@ _TABS = [
             ("e", "Resize Prob 2", "resize_prob2", "[0.3, 0.4, 0.3]"),
             ("r", "Resize Range 2", "resize_range2", "0.3,1.2"),
             ("s", "JPEG Prob 2", "jpeg_prob2", 1.0, 1.0, 0.01),
-            ("r", "JPEG Range 2", "jpeg_range2", "30,95"),
+            ("r", "JPEG Range 2", "jpeg_range2", "50,95"),
         ],
     }),
     ("  Custom   ", {
