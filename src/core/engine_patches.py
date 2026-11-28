@@ -1180,6 +1180,49 @@ ENGINE_PATCHES: list[dict] = [
             "NeoSR final validation: report the last completed iteration.",
         ),
     },
+    # NeoSR GAN (upstream bugs, still in neosr-project/neosr master 31c7022):
+    # 1. the generator's adversarial term ran D under torch.inference_mode(), so
+    #    l_g_gan carried no gradient and the GAN never trained the generator;
+    # 2. every D forward ran in eval mode, so spectral norm never ran its power
+    #    iteration: sigma stayed a random estimate and D's outputs blew up
+    #    (out_d_real ~1e7, losses ~1e6 within 20 iterations with DUnet).
+    {
+        "engine": "neosr",
+        "path": "neosr/models/image.py",
+        "old": (
+            "                # switch to eval mode\n"
+            "                self.net_d.eval()\n"
+            "                with torch.inference_mode():\n"
+            "                    fake_g_pred = self.net_d(self.output)  # type: ignore[reportCallIssue,reportOptionalCall]\n"
+        ),
+        "new": (
+            "                # USRS: D is frozen (requires_grad False) during the G step; the\n"
+            "                # adversarial term keeps its graph to G (inference_mode dropped it).\n"
+            "                fake_g_pred = self.net_d(self.output)  # type: ignore[reportCallIssue,reportOptionalCall]\n"
+        ),
+        "description": (
+            "GAN NeoSR : la perte adversariale entraîne enfin le générateur (inference_mode retiré).",
+            "NeoSR GAN: the adversarial loss now trains the generator (inference_mode removed).",
+        ),
+    },
+    {
+        "engine": "neosr",
+        "path": "neosr/models/image.py",
+        "old": (
+            "                    # switch to eval mode\n"
+            "                    self.net_d.eval()\n"
+            "                    # real\n"
+        ),
+        "new": (
+            "                    # USRS: train mode, so spectral norm runs its power iteration\n"
+            "                    # (in eval mode it never updated and D's outputs blew up).\n"
+            "                    # real\n"
+        ),
+        "description": (
+            "GAN NeoSR : D en mode entraînement (norme spectrale mise à jour, plus d'explosion).",
+            "NeoSR GAN: D forwards in train mode (spectral norm updated, no blow-up).",
+        ),
+    },
     {
         # NeoSR Soft Stop: its train loop only saves on KeyboardInterrupt (Ctrl+C). The app
         # stops a run with the USS_STOP_FILE sentinel + CTRL_BREAK, which NeoSR handled
