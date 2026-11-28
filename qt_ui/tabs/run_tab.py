@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import os
 import re
+import statistics
 import sys
 import time
 
@@ -106,6 +107,7 @@ class RunTab(QWidget):
         self._last_speed = None       # last parsed it/s, fed to record_training_end
         self._vram_peak_mb = 0        # peak VRAM sampled during this run
         self._power_samples = []      # GPU power (W) samples during this run
+        self._reset_vram_watch()
         try:
             from src.core.log_format import ReduxLogFormatter
             self._fmt = ReduxLogFormatter()
@@ -134,6 +136,10 @@ class RunTab(QWidget):
 
         self._poll = QTimer(self); self._poll.setInterval(1500)
         self._poll.timeout.connect(self._poll_stats); self._poll.start()
+        self._log_idle = QTimer(self)
+        self._log_idle.setSingleShot(True)
+        self._log_idle.setInterval(1500)
+        self._log_idle.timeout.connect(self._flush_idle_log)
         QTimer.singleShot(300, self._auto_load)
         QTimer.singleShot(300, self._poll_stats)
         self._tick = QTimer(self); self._tick.setInterval(1000); self._tick.timeout.connect(self._update_timer)
@@ -628,6 +634,7 @@ class RunTab(QWidget):
         for _k in self.hist:
             self.hist[_k] = []
         self._last_speed = None; self._vram_peak_mb = 0; self._power_samples = []
+        self._reset_vram_watch()
         self._reset_dashboard()
         if self._fmt is not None:
             self._fmt.reset()
@@ -730,10 +737,11 @@ class RunTab(QWidget):
     def _show_training_estimation(self, config_path):
         """Render the training duration estimation box at launch (parity with CTk)."""
         try:
-            import yaml
             from src.core.compute_estimator import estimate_training_time, format_estimation_message, run_params_from_config
-            with open(config_path, "r", encoding="utf-8") as f:
-                cfg = yaml.safe_load(f) or {}
+            cfg = _load_any_config(config_path)
+            self._vram_log_freq = max(1, int((cfg.get("logger") or {}).get("print_freq") or 100))
+            if cfg.get("use_compile") or cfg.get("compile") or cfg.get("use_cuda_graph"):
+                self._vram_stall_floor = 300
             ng = cfg.get("network_g", {})
             arch = ng.get("type", "omnisr_net") if isinstance(ng, dict) else (ng if isinstance(ng, str) else "omnisr_net")
             scale = int(cfg.get("scale", 4) or 4)
@@ -745,6 +753,7 @@ class RunTab(QWidget):
             prm = run_params_from_config(cfg)
             accum, total_iter = prm["accumulate"], prm["total_iter"]
             est = estimate_training_time(**prm)
+            self._vram_expected_speed = est["itps"]
             # epochs from dataset image count
             dataset_line = ""
             try:
@@ -931,6 +940,7 @@ class RunTab(QWidget):
         never produced a single iteration look like real (frozen) progress from the
         prior run. Called on every _start(), and from the 🧹 Clear log button so
         clearing the log doesn't leave stale cards behind either."""
+        self._log_idle.stop()
         if self._fmt is not None:
             self._fmt.reset()
         self.best_psnr = 0.0; self.best_ssim = 0.0
@@ -1152,10 +1162,12 @@ class RunTab(QWidget):
     _STATUS_RE = re.compile(r'^[\r\n]* {0,3}(\[[A-Za-zÀ-ÿ]|>>|==|---|> Commande|🎛|🔍|✅|⚠|❌|\[SUCCES\]|\[STOP\])')
 
     def _on_runner_log(self, text):
+        phase = getattr(self, "_phase", None)
         try:
             self._parse_phase(text)
         except Exception:
             pass
+        self._track_vram_log(text, phase != getattr(self, "_phase", None))
         if self._fmt is not None and self._STATUS_RE.match(text):
             # flush any pending engine record first so the last iter still shows —
             # except mid-iteration: an app line (e.g. Soft Stop) can land between the
@@ -1176,6 +1188,7 @@ class RunTab(QWidget):
             try:
                 self._fmt.current_iter = self._last_iter
                 rendered = self._fmt.feed(text)
+                self._log_idle.start()
                 if rendered:
                     self._append_ansi(rendered)
                 # keep best PSNR/SSIM cards in sync with the formatter's tracking
@@ -1207,6 +1220,11 @@ class RunTab(QWidget):
         else:
             self._append(text)
             self._parse_stats(text)
+
+    def _flush_idle_log(self):
+        rendered = self._fmt.flush_idle_info()
+        if rendered:
+            self._append_ansi(rendered)
 
     def _drain_extra_metrics(self, pts):
         """USRS texture metrics: move the formatter's readings into the graph history and
@@ -1255,6 +1273,8 @@ class RunTab(QWidget):
                 self._last_speed = float(m["perf"])
             except (TypeError, ValueError):
                 pass
+        if cur is not None and cur > self._vram_last_iter:
+            self._track_vram_iteration(cur, m.get("perf"))
         if "lr" in m:
             self.cards["LR"].setText(str(m["lr"]))
         if "eta" in m:
@@ -1327,6 +1347,7 @@ class RunTab(QWidget):
             self.log.moveCursor(QTextCursor.End)
 
     def _on_finished(self, code=0):
+        self._log_idle.stop()
         self._gallery_auto(start=False)
         try:
             from qt_ui.taskbar import set_taskbar_progress
@@ -1647,6 +1668,75 @@ class RunTab(QWidget):
                 pass
         return cur
 
+    def _reset_vram_watch(self):
+        self._vram_last_progress = None
+        self._vram_last_iter = 0
+        self._vram_high_since = None
+        self._vram_warning = False
+        self._vram_log_freq = 100
+        self._vram_stall_floor = 120
+        self._vram_expected_speed = None
+        self._vram_rates = []
+        self._vram_slow_reports = 0
+        self._vram_maintenance = False
+
+    def _track_vram_log(self, text, phase_changed):
+        text = _ANSI_RE.sub("", text)
+        if "Start training from epoch" in text or "Start training" in text and "iter:" in text:
+            self._vram_last_progress = time.monotonic()
+        elif self._vram_last_progress is not None and (
+                re.search(r"\b(?:Saving (?:update|models|all|\d+ validation)|Validation )", text)
+                or re.match(r"^Test\s+\S+:\s+\d+%", text)):
+            self._vram_last_progress = time.monotonic()
+            self._vram_maintenance = True
+            self._vram_slow_reports = 0
+        if phase_changed:
+            self._vram_rates.clear()
+            self._vram_slow_reports = 0
+
+    def _track_vram_iteration(self, iteration, performance):
+        self._vram_last_iter = iteration
+        self._vram_last_progress = time.monotonic()
+        if self._vram_maintenance:
+            # The first reported rate can include validation or checkpoint I/O.
+            self._vram_maintenance = False
+            return
+        if performance is None:
+            return
+        speed = float(performance)
+        if (self._vram_high_since is not None and len(self._vram_rates) >= 2
+                and speed <= 0.4 * statistics.median(self._vram_rates)):
+            self._vram_slow_reports += 1
+        elif speed > 0:
+            self._vram_slow_reports = 0
+            self._vram_rates.append(speed)
+            self._vram_rates = self._vram_rates[-5:]
+
+    def _check_vram_overflow(self, percent, now):
+        if percent < 97:
+            self._vram_high_since = None
+            self._vram_slow_reports = 0
+            return
+        if (self._vram_warning or self._user_stopped or self._vram_last_progress is None
+                or self._vram_last_iter >= self.target_iters):
+            return
+        if self._vram_high_since is None:
+            self._vram_high_since = now
+        if now - self._vram_high_since < 10:
+            return
+        speed = statistics.median(self._vram_rates) if self._vram_rates else self._vram_expected_speed
+        # A slow run or sparse print_freq may legitimately take minutes between records.
+        grace = max(self._vram_stall_floor, 2 * self._vram_log_freq / speed if speed else 0)
+        if self._vram_maintenance:
+            grace = max(grace, 300)
+        stalled = now - max(self._vram_last_progress, self._vram_high_since) >= grace
+        if self._vram_slow_reports >= 2 or stalled:
+            self._vram_warning = True
+            self._append_ansi("\x1b[33m" + tr(
+                "[ATTENTION] VRAM GPU ≥ 97 % et entraînement fortement ralenti ou bloqué. Réduisez le batch ou la taille du patch.",
+                "[WARNING] GPU VRAM ≥ 97% and training has slowed sharply or stalled. Use a smaller batch or patch size.",
+            ) + "\x1b[0m\n")
+
     def _poll_stats(self):
         # GPU
         try:
@@ -1667,6 +1757,7 @@ class RunTab(QWidget):
             self._set_bar(self.bar_vram, self.val_vram, vpct, f"{mem.used//(1024**3)}.{(mem.used%(1024**3))//(1024**2)//100}/{mem.total//(1024**3)}GB")
             if self.runner is not None and getattr(self.runner, "is_running", False):
                 self._vram_peak_mb = max(self._vram_peak_mb, int(mem.used / (1024 ** 2)))
+                self._check_vram_overflow(vpct, time.monotonic())
             self._set_bar(self.bar_util, self.val_util, util.gpu, f"{util.gpu}%")
             self._set_bar(self.bar_mc, self.val_mc, util.memory, f"{util.memory}%")
             try:

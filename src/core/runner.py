@@ -1766,6 +1766,9 @@ class TrainingRunner:
                     "(disque plein ?). La reprise repartira du dernier état complet.\n",
                     "\n[WARNING] The process ended, but some saves failed (disk full?). "
                     "Resume will restart from the last complete state.\n"))
+            elif return_code == 0 and self.stop_requested:
+                log_callback(_t("\n[STOP] Entraînement arrêté par l'utilisateur.\n",
+                                "\n[STOP] Training stopped by the user.\n"))
             elif return_code == 0:
                 log_callback(_t("\n[SUCCES] Entraînement terminé.\n", "\n[SUCCESS] Training finished.\n"))
             elif return_code in (3221225786, -1073741510, 3221225787, -1073741509): # CTRL+C / CTRL+BREAK Windows

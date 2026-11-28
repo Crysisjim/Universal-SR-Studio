@@ -41,6 +41,10 @@ class ReduxLogFormatter:
         "Loss ",
         "Scheduler ",
     )
+    _PRETRAIN_PRINT = re.compile(r"^Set pretrain_network_(?:g(?:_ema)?|d2?) to(?: |$)")
+    _CHECKPOINT_END = re.compile(r"\.(?:safetensors|pth|pt|ckpt|bin)$", re.IGNORECASE)
+    _TRAIN_START = re.compile(r"Start training from epoch:\s*[\d,]+, iter:\s*[\d,]+\.")
+    _RICH_ANSI = re.compile(r"\x1b\[[0-9;]*m|\x1b\]8;[^\a\x1b]*(?:\a|\x1b\\)")
 
     def __init__(self):
         self.best_psnr = 0.0
@@ -96,6 +100,15 @@ class ReduxLogFormatter:
                 out.append(b)
         self._redux_draining = False
         return ("\n".join(out) + "\n") if out else ""
+
+    def flush_idle_info(self) -> str:
+        """Release a complete startup INFO record before the first iteration is logged."""
+        if self._redux_buf_kind != "info" or self._redux_buf_level != "INFO":
+            return ""
+        info = self._TORCH_WARN_RE.split(self._redux_buf, maxsplit=1)[0]
+        if not self._TRAIN_START.fullmatch(info):
+            return ""
+        return self._flush_redux_buf() + "\n"
 
     def reset(self):
         # Wipe cross-run state too — otherwise a fresh training that legitimately
@@ -214,7 +227,19 @@ class ReduxLogFormatter:
         prefix_re = re.compile(r"^\[(\d{2}/\d{2}/\d{2})\s+(\d{2}:\d{2}:\d{2})\]\s+(\w+)\s+(.*)$")
         src_re = re.compile(r"\s+\w+\.py:\d+\s*$")
 
-        m = prefix_re.match(line)
+        plain = self._RICH_ANSI.sub("", line)
+        m = prefix_re.match(plain)
+        pretrain = self._PRETRAIN_PRINT.match(plain)
+        if pretrain:
+            flushed = self._flush_redux_buf() if self._redux_buf_active else ""
+            self._redux_draining = False
+            self._redux_buf_active = True
+            self._redux_buf_kind = "pretrain"
+            self._redux_buf = self._redux_prev_seg = plain
+            if self._CHECKPOINT_END.search(self._redux_buf):
+                return [flushed, self._flush_redux_buf()]
+            return [flushed]
+
         if m:
             output_lines = []
             self._redux_draining = False
@@ -258,16 +283,25 @@ class ReduxLogFormatter:
             # message start to the right-aligned "file.py:N" source column.
             self._redux_prev_seg = content
             self._redux_wrap_w = 0
-            src_m = re.search(r"\s+(\w+\.py:\d+)\s*$", line)
+            src_m = re.search(r"\s+(\w+\.py:\d+)\s*$", plain)
             if src_m:
                 self._redux_wrap_w = src_m.start(1) - m.start(4) - 1
             return output_lines
 
         if self._redux_buf_active:
+            if self._redux_buf_kind == "pretrain":
+                # Plain rich prints use the full (80-column) console. A soft wrap
+                # keeps the space; a hard fold inside a path word adds none.
+                prev = self._redux_prev_seg
+                if not prev.endswith((" ", "\t")) and (len(prev) != 80 or " " in prev):
+                    self._redux_buf += " "
+                self._redux_buf += plain
+                self._redux_prev_seg = plain
+                return [self._flush_redux_buf()] if self._CHECKPOINT_END.search(self._redux_buf) else []
             if self._redux_buf_kind == "suppress":
                 return []
             src_re = re.compile(r"\s+\w+\.py:\d+\s*$")
-            stripped = src_re.sub("", line.strip()).rstrip()
+            stripped = src_re.sub("", plain.strip()).rstrip()
             if not stripped:
                 return []
             self._redux_buf_lines += 1
@@ -357,6 +391,8 @@ class ReduxLogFormatter:
             return ""
         if kind == "iter":
             return self._format_redux_record(time_str, raw)
+        if kind == "pretrain":
+            return raw.rstrip()
 
         content = re.sub(r"\s+", " ", raw).strip()
         if re.match(r'^(?:(?:images?|it|s)\/s\s*)+$', content, re.IGNORECASE):

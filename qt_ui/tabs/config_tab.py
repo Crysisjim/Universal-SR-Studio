@@ -406,7 +406,7 @@ class ConfigTab(QWidget):
         super().__init__(parent)
         self.settings = settings
         self.fields: dict[str, object] = {}
-        self._total_vram = 11.0
+        self._total_vram = None
 
         self._vram_timer = QTimer(self); self._vram_timer.setSingleShot(True)
         self._vram_timer.setInterval(300); self._vram_timer.timeout.connect(self._do_vram)
@@ -2098,6 +2098,16 @@ class ConfigTab(QWidget):
         p2, gl = self._ai_card(tr("Phase 2 — GAN (Textures réalistes / Realistic textures)", "Phase 2 — GAN (Realistic textures)"), "#e74c3c")
         self._pipe["gan_iter"] = self._pipe_field(gl, tr("Itérations :", "Iterations:"), "100000", tr("Itérations phase GAN. 50K–200K typique / GAN-phase iterations.", "GAN-phase iterations. 50K-200K typical."))
         self._pipe["gan_lr"] = self._pipe_field(gl, "Learning Rate :", "1e-4", self._LR_GAN_TIP)
+        size_row = QHBoxLayout()
+        size_fields = QVBoxLayout()
+        inherit = tr("Vide = valeur de la config principale.", "Empty = use the main config value.")
+        self._pipe["gan_batch"] = self._pipe_field(size_fields, tr("Taille du batch", "Batch size"), "", inherit)
+        self._pipe["gan_patch"] = self._pipe_field(size_fields, tr("Patch (LQ)", "Patch size (LQ)"), "", inherit)
+        size_row.addLayout(size_fields)
+        self._pipe_vram = QLabel()
+        self._pipe_vram.setWordWrap(True)
+        size_row.addWidget(self._pipe_vram, 1)
+        gl.addLayout(size_row)
         self._pipe["gan_weight"] = self._pipe_field(gl, tr("Poids GAN :", "GAN Weight:"), "0.1",
                                                     tr("Poids du loss adversarial / GAN loss weight. 0.05–0.3. ↑ = textures + marquées mais + d'artefacts.", "Adversarial loss weight. 0.05-0.3. Higher = stronger textures but more artifacts."))
         self._pipe["gan_percep_w"] = self._pipe_field(gl, tr("Poids Perceptual :", "Perceptual Weight:"), "1.0", tr("Poids perceptual en phase GAN / perceptual weight.", "Perceptual weight in the GAN phase."))
@@ -2112,6 +2122,15 @@ class ConfigTab(QWidget):
                                 ("gan_dists", "DISTS", False), ("gan_ff", "Focal Freq", False), ("gan_mssim", "MS-SSIM", False)):
             c = QCheckBox(label); c.setChecked(chk); self._pipe[key] = c; er.addWidget(c)
         er.addStretch(1); gl.addLayout(er)
+        for key, widget in self._pipe.items():
+            if not key.startswith("gan_") and key != "disc":
+                continue
+            if isinstance(widget, QLineEdit):
+                widget.textChanged.connect(self._schedule_vram)
+            elif isinstance(widget, QComboBox):
+                widget.currentIndexChanged.connect(self._schedule_vram)
+            elif isinstance(widget, QCheckBox):
+                widget.toggled.connect(self._schedule_vram)
         v.addWidget(p2)
 
         br = QHBoxLayout()
@@ -2237,6 +2256,26 @@ class ConfigTab(QWidget):
         r.addWidget(e); r.addStretch(1); layout.addLayout(r)
         return e
 
+    def _pipeline_gan_data(self, base, test_mode=False):
+        data = dict(base, use_gan="true", resume_state="", gan_start_iter="0", gan_auto_start="false")
+        p = self._pipe
+        data["total_iter"] = "2000" if test_mode else (p["gan_iter"].text().strip() or "100000")
+        for field, key in (
+                ("gan_lr", "lr"), ("gan_batch", "batch_size"), ("gan_patch", "patch_size"),
+                ("gan_weight", "dyn_gan_weight"), ("gan_percep_w", "weight_loss_percep"),
+                ("gan_pixel_w", "weight_loss_pixel")):
+            value = p[field].text().strip()
+            if value:
+                data[key] = value
+        for field, key in (
+                ("gan_pixel", "loss_pixel"), ("gan_percep", "loss_percep"), ("gan_ldl", "loss_ldl"),
+                ("gan_dists", "loss_dists"), ("gan_ff", "loss_ff"), ("gan_mssim", "loss_mssim")):
+            data[key] = "true" if p[field].isChecked() else "false"
+        for field, key in (("disc", "net_d_type"), ("gan_type", "gan_type")):
+            if p[field].currentIndex() > 0:
+                data[key] = p[field].currentText()
+        return data
+
     def _gen_pipeline(self, test_mode=False):
         start = dialog_paths.start_dir("options", settings=self.settings, engine=self._engine())
         folder = QFileDialog.getExistingDirectory(self, tr("Dossier de sortie des configs", "Configs output folder"), start)
@@ -2277,11 +2316,8 @@ class ConfigTab(QWidget):
                 d1["scheduler"] = _combo(P["psnr_sched"])
 
             # Phase 2 — GAN
-            d2 = dict(base)
-            d2["use_gan"] = "true"; d2["name"] = f"{'TEST_' if test_mode else ''}{name}_GAN"
-            d2["resume_state"] = ""
-            # The pipeline already separates the phases: no delayed GAN start inside phase 2.
-            d2["gan_start_iter"] = "0"; d2["gan_auto_start"] = "false"
+            d2 = self._pipeline_gan_data(base, test_mode)
+            d2["name"] = f"{'TEST_' if test_mode else ''}{name}_GAN"
             p1_model = ""
             if redux:
                 # Redux writes the final model as experiments/<name>/models/net_g[_ema]_latest
@@ -2296,23 +2332,6 @@ class ConfigTab(QWidget):
                     p1_model = os.path.join(redux_path(), "experiments", d1["name"], "models",
                                             f"net_g{'_ema' if _ema else ''}_latest.safetensors").replace("\\", "/")
                     d2["pretrain_model"] = p1_model
-            d2["total_iter"] = "2000" if test_mode else (_txt(P["gan_iter"]) or "100000")
-            if _txt(P["gan_lr"]):
-                d2["lr"] = _txt(P["gan_lr"])
-            if _txt(P["gan_weight"]):
-                d2["dyn_gan_weight"] = _txt(P["gan_weight"])
-            for key, flag in (("gan_pixel", "loss_pixel"), ("gan_percep", "loss_percep"), ("gan_ldl", "loss_ldl"),
-                              ("gan_dists", "loss_dists"), ("gan_ff", "loss_ff"), ("gan_mssim", "loss_mssim")):
-                d2[flag] = "true" if P[key].isChecked() else "false"
-            if _txt(P.get("gan_percep_w")):
-                d2["weight_loss_percep"] = _txt(P["gan_percep_w"])
-            if _txt(P.get("gan_pixel_w")):
-                d2["weight_loss_pixel"] = _txt(P["gan_pixel_w"])
-            if _combo(P["disc"]):
-                d2["net_d_type"] = _combo(P["disc"])
-            if _combo(P["gan_type"]):
-                d2["gan_type"] = _combo(P["gan_type"])
-
             results = []
             for tag, data in (("PSNR", d1), ("GAN", d2)):
                 path = os.path.join(folder, f"{data['name']}{ext}")
@@ -2352,10 +2371,13 @@ class ConfigTab(QWidget):
 
     # ── logic ───────────────────────────────────────────────────────────────────
     def _show(self, key):
+        was_pipeline = self.stack.currentWidget() is self._pages["pipeline"]
         for i, (k, b) in enumerate(self._navbtns):
             b.setChecked(k == key)
             if k == key:
                 self.stack.setCurrentIndex(i)
+        if key == "pipeline" or was_pipeline:
+            self._schedule_vram()
 
     def _engine(self) -> str:
         return self.engine_combo.currentText()
@@ -3070,8 +3092,6 @@ class ConfigTab(QWidget):
         self._check_disc_pair_warning()
         data = self._data()
         alerts = self._config_alerts(data)
-        self.lbl_config_alerts.setText("\n".join(f"⚠️ {alert}" for alert in alerts))
-        self.lbl_config_alerts.setVisible(bool(alerts))
         vals = self._values()
         arch = self.arch_combo.currentText() or "omnisr"
         is_gan = self.fields["use_gan"].isChecked() if "use_gan" in self.fields else False
@@ -3079,47 +3099,78 @@ class ConfigTab(QWidget):
         # VRAM + training speed: same estimate as the Run tab (losses, discriminators,
         # checkpointing, scale, OTF), from the config this form would generate.
         try:
-            from src.core.compute_estimator import estimate_training_time, run_params_from_config
+            from src.core.compute_estimator import detect_gpu_info, estimate_training_time, run_params_from_config
+            self._total_vram = detect_gpu_info()["vram_gb"]
             cfg = None
             if "Redux" in self._engine():
-                from src.core.config_handler import ConfigHandler
-                ch = ConfigHandler(); ch.set_engine("TraiNNer-Redux")
-                cfg = ch._gen_redux(data, None, _return_cfg=True)
-                _lp2 = data.get("loss_phase2_data")
-                if isinstance(cfg, dict) and isinstance(_lp2, dict):
-                    # phase losses: the losses of both profiles are loaded from the start
-                    _d2 = dict(data); _d2.update(_lp2)
-                    _cfg2 = ch._gen_redux(_d2, None, _return_cfg=True)
-                    if isinstance(_cfg2, dict):
-                        _ls = cfg["train"]["losses"]
-                        _have = {str(_l.get("type")) for _l in _ls if isinstance(_l, dict)}
-                        for _l in (_cfg2.get("train") or {}).get("losses") or []:
-                            if isinstance(_l, dict) and str(_l.get("type")) not in _have:
-                                _ls.append(_l)
+                cfg = self._build_estimation_config(data)
             if isinstance(cfg, dict):
                 prm = run_params_from_config(cfg)
             else:
                 prm = self._estimate_params_from_form(vals, arch, is_gan)
             res = estimate_training_time(**prm)
             est = res["vram_gb"]
-            pct = min(100, int(est / max(self._total_vram, 0.1) * 100))
+            pct = min(100, int(est / self._total_vram * 100)) if self._total_vram else 0
             col = "#2ecc71" if pct < 70 else ("#e67e22" if pct < 95 else "#e74c3c")
-            self.lbl_vram.setText(tr(
-                f"VRAM Estimée : {est:.1f} GB / {self._total_vram:.1f} GB ({pct}%)  ·  ~{res['itps']:.2f} it/s",
-                f"Estimated VRAM: {est:.1f} GB / {self._total_vram:.1f} GB ({pct}%)  ·  ~{res['itps']:.2f} it/s")
+            capacity = f" / {self._total_vram:.1f} GB ({pct}%)" if self._total_vram else ""
+            self.lbl_vram.setText(tr("VRAM estimée", "Estimated VRAM")
+                + f"  {est:.1f} GB{capacity}  ·  ~{res['itps']:.2f} it/s"
                 + (tr("  ⚠ dépasse la VRAM du GPU : manque de mémoire probable (réduire batch / patch)",
                       "  ⚠ exceeds the GPU VRAM: out of memory likely (lower batch / patch)")
-                   if est > self._total_vram else ""))
+                   if self._total_vram and est > self._total_vram else ""))
             self.prog_vram.setValue(pct)
             self.prog_vram.setStyleSheet(f"QProgressBar::chunk{{background:{col};border-radius:5px;}}")
         except Exception as e:
             self.lbl_vram.setText(tr(f"VRAM : (indispo : {e})", f"VRAM: (unavailable: {e})"))
+        if self.stack.currentWidget() is self._pages["pipeline"]:
+            warning = self._update_pipeline_vram(data)
+            if warning:
+                alerts.append(warning)
+        self.lbl_config_alerts.setText("\n".join(f"⚠️ {alert}" for alert in alerts))
+        self.lbl_config_alerts.setVisible(bool(alerts))
         # capability bars
         try:
-            frac = est / max(self._total_vram, 0.1) if est is not None else None
+            frac = est / self._total_vram if est is not None and self._total_vram else None
             self.perf.update_stats(arch, is_gan, self._disc_internal(), vals, vram_frac=frac)
         except Exception:
             pass
+
+    def _build_estimation_config(self, data):
+        from src.core.config_handler import ConfigHandler
+
+        handler = ConfigHandler()
+        handler.set_engine(self._engine())
+        config = handler.build_config(data)
+        phase_losses = data.get("loss_phase2_data")
+        if "Redux" in self._engine() and phase_losses:
+            # Both loss profiles are loaded at startup.
+            next_config = handler.build_config({**data, **phase_losses})
+            losses = config["train"]["losses"]
+            current_types = {loss["type"] for loss in losses}
+            losses.extend(loss for loss in next_config["train"]["losses"]
+                          if loss["type"] not in current_types and "gan" not in loss["type"].lower())
+        return config
+
+    def _update_pipeline_vram(self, base):
+        from src.core.compute_estimator import estimate_training_time, run_params_from_config
+
+        try:
+            params = run_params_from_config(self._build_estimation_config(self._pipeline_gan_data(base)))
+            vram = estimate_training_time(**params)["vram_gb"]
+        except (TypeError, ValueError, KeyError):
+            self._pipe_vram.setText(tr("Estimation VRAM GAN indisponible", "GAN VRAM estimate unavailable"))
+            return None
+        capacity = f" / {self._total_vram:.2f} Gio" if self._total_vram else ""
+        english_capacity = f" / {self._total_vram:.2f} GiB" if self._total_vram else ""
+        batch, patch = params["batch_size"], params["patch_size"]
+        self._pipe_vram.setText(tr(
+            f"VRAM GAN estimée  {vram:.2f} Gio{capacity}\nBatch {batch} · patch LQ {patch} px",
+            f"Estimated GAN VRAM  {vram:.2f} GiB{english_capacity}\nBatch {batch} · LQ patch {patch} px"))
+        if self._total_vram and vram > self._total_vram:
+            return tr(
+                "Phase 2 (GAN) au-dessus de la VRAM du GPU. Réduis le batch ou le patch de cette phase.",
+                "Phase 2 (GAN) exceeds GPU VRAM. Lower the batch or patch size for this phase.")
+        return None
 
     def _estimate_params_from_form(self, vals, arch, is_gan) -> dict:
         """estimate_training_time() kwargs straight from the form (NeoSR engine)."""

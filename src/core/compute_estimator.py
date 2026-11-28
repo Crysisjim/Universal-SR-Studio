@@ -519,34 +519,31 @@ def lookup_tensor_core_boost(arch_name: str) -> float:
     return 1.0  # No boost for unlisted archs
 
 
-_gpu_cache = {"name": None, "driver": 0.0, "sm": 0}
+_gpu_cache = {"name": None, "driver": 0.0, "sm": 0, "vram_gb": None}
 
 
 def detect_gpu_info() -> dict:
-    """Query nvidia-smi once for name, driver version and compute capability.
+    """Query nvidia-smi once for the primary GPU's capabilities.
 
     Returns:
         name        — GPU display name (NVIDIA prefix stripped)
         driver      — driver version as float (e.g. 572.83), 0.0 if unknown
         sm          — compute capability as int (e.g. 120 for 12.0, 89 for 8.9)
+        vram_gb     — total GPU memory in GiB, None if unknown
         has_nvidia  — True if a NVIDIA GPU was found
     """
     if _gpu_cache["name"] is not None:
-        return {
-            "name":       _gpu_cache["name"],
-            "driver":     _gpu_cache["driver"],
-            "sm":         _gpu_cache["sm"],
-            "has_nvidia": _gpu_cache["name"] != "Unknown",
-        }
+        return {**_gpu_cache, "has_nvidia": _gpu_cache["name"] != "Unknown"}
 
     name = "Unknown"
     driver = 0.0
     sm = 0
+    vram_gb = None
 
     try:
         r = subprocess.run(
-            ["nvidia-smi", "--query-gpu=name,driver_version,compute_cap",
-             "--format=csv,noheader"],
+            ["nvidia-smi", "--query-gpu=name,driver_version,compute_cap,memory.total",
+             "--format=csv,noheader,nounits"],
             capture_output=True, text=True, timeout=5,
         )
         if r.returncode == 0 and r.stdout.strip():
@@ -556,6 +553,11 @@ def detect_gpu_info() -> dict:
             if len(parts) >= 2:
                 try:
                     driver = float(parts[1].strip())
+                except ValueError:
+                    pass
+            if len(parts) >= 4:
+                try:
+                    vram_gb = float(parts[3]) / 1024
                 except ValueError:
                     pass
             if len(parts) >= 3:
@@ -576,13 +578,12 @@ def detect_gpu_info() -> dict:
                 name = torch.cuda.get_device_name(0).replace("NVIDIA GeForce ", "").replace("NVIDIA ", "").strip()
                 major, minor = torch.cuda.get_device_capability(0)
                 sm = major * 10 + minor
+                vram_gb = torch.cuda.get_device_properties(0).total_memory / 1024 ** 3
         except Exception:
             pass
 
-    _gpu_cache["name"]   = name
-    _gpu_cache["driver"] = driver
-    _gpu_cache["sm"]     = sm
-    return {"name": name, "driver": driver, "sm": sm, "has_nvidia": name != "Unknown"}
+    _gpu_cache.update(name=name, driver=driver, sm=sm, vram_gb=vram_gb)
+    return {**_gpu_cache, "has_nvidia": name != "Unknown"}
 
 
 def lookup_arch_vram(arch_name: str) -> float:
@@ -770,6 +771,11 @@ LOSS_COST = {
     # LDL runs the EMA generator forward: its time is a share of the generator's.
     "ldlloss": (0.11, 0.0),
 }
+# Large HR workloads from PULSE x2 / Redux / FP32 (GTX 1080 Ti, 2026-11-28).
+# Costs at batch 4 / HR 240, then scaled linearly with HR pixels per batch.
+# These model training demand, excluding temporary cuDNN autotune workspaces.
+LARGE_HR_VGG_COST = (0.84, 0.131)
+LARGE_HR_DUNET_COST = (0.95, 0.264)  # DUnet num_feat=64
 # Criterion extras on top of LOSS_COST (bench 2026-10-29, vs the same loss with its
 # default criterion). VGG "fd" (feature distribution) is very heavy: +5.7 GB and
 # 0.88 -> 0.58 it/s. The other criteria (l1 / l2 / charbonnier / huber, pd) of every
@@ -848,6 +854,13 @@ def _act_factor(batch_factor: float, patch_size: int, scale: int) -> tuple:
     return px ** _ACT_EXP, px
 
 
+def _large_hr_delta(original, measured, vram_factor, pixel_factor):
+    # Blend from the small-patch calibration to the large-HR measurements.
+    weight = min(1.0, max(0.0, 2 * pixel_factor - 1))
+    return (weight * (measured[0] * pixel_factor - original[0] * vram_factor),
+            weight * (measured[1] - original[1]) * pixel_factor)
+
+
 def _losses_cost(architecture, losses, batch_factor, patch_size, scale):
     """(extra GB, extra bench seconds per iteration) of `losses` vs the losses the arch
     was calibrated with. LDL's time is returned apart by _ldl_share()."""
@@ -862,6 +875,10 @@ def _losses_cost(architecture, losses, batch_factor, patch_size, scale):
         sign = 1 if (name in have and name not in ref) else -1 if (name in ref and name not in have) else 0
         gb += sign * g * vf
         sec += sign * t * tf
+    if "perceptualloss" in have:
+        g, t = _large_hr_delta(LOSS_COST["perceptualloss"], LARGE_HR_VGG_COST, vf, tf)
+        gb += g
+        sec += t
     # Criterion extras ("type:criterion" entries), on top of the loss's own cost.
     for l in losses:
         name, _, crit = str(l).partition(":")
@@ -898,9 +915,16 @@ def _discs_cost(discs, batch_factor, patch_size, scale):
     for d in discs or ():
         if not d:
             continue
-        g, t = DISC_COST.get(_norm_type(d), DISC_COST["default"])
-        gb += g * vf
-        sec += t * tf
+        name = _norm_type(d.get("type") if isinstance(d, dict) else d)
+        cost = DISC_COST.get(name, DISC_COST["default"])
+        gb += cost[0] * vf
+        sec += cost[1] * tf
+        if name == "dunet":
+            width = (d.get("num_feat") or d.get("dim") or 64) if isinstance(d, dict) else 64
+            width_factor = float(width) / 64
+            g, t = _large_hr_delta(cost, LARGE_HR_DUNET_COST, vf, tf)
+            gb += g * width_factor
+            sec += t * width_factor
     return gb, sec
 
 
@@ -970,7 +994,7 @@ def estimate_training_time(
     amp_bf16   : True = BF16 mode (enables Tensor Core boost on Ampere+)
     losses     : engine loss types (e.g. ["charbonnierloss", "PerceptualAnimeLoss"]);
                  None = the losses the arch was calibrated with
-    discs      : discriminator types used by the GAN (D1, D2); empty/None = no GAN
+    discs      : discriminator types or option dicts used by the GAN (D1, D2); empty/None = no GAN
     unshuffle_mod: FDAT-RD pixel-unshuffle (scale 1-2). Off = body at full LQ
                  resolution, several times slower and heavier.
     fast       : Real-CUGAN fast variant (generator on the pixel-unshuffled input).
@@ -1131,18 +1155,22 @@ def run_params_from_config(cfg: dict) -> dict:
     scale = int(cfg.get("scale", 4) or 4)
     dsets = cfg.get("datasets") if isinstance(cfg.get("datasets"), dict) else {}
     tds = dsets.get("train", {}) if isinstance(dsets.get("train"), dict) else {}
-    # lq_size is in LQ pixels; gt_size in HR pixels.
-    if tds.get("lq_size"):
-        patch = int(tds["lq_size"])
+    # NeoSR's patch_size and Redux's lq_size are LQ pixels; gt_size is HR.
+    if tds.get("lq_size") or tds.get("patch_size"):
+        patch = int(tds.get("lq_size") or tds["patch_size"])
     else:
         patch = int(tds.get("gt_size") or cfg.get("gt_size", 64) or 64) // max(1, scale)
     train = cfg.get("train", {}) if isinstance(cfg.get("train"), dict) else {}
     # "type:criterion" when a criterion is set (perceptual fd costs far more than l1).
+    loss_options = train.get("losses") or [
+        opt for key, opt in train.items() if key.endswith("_opt")
+        and isinstance(opt, dict) and "loss_weight" in opt
+    ]
     losses = [str(l.get("type", "")) + (f":{l['criterion']}" if l.get("criterion") else "")
-              for l in (train.get("losses") or []) if isinstance(l, dict)]
+              for l in loss_options if isinstance(l, dict) and float(l.get("loss_weight", 1) or 0)]
     discs = []
     if any("gan" in l.lower() for l in losses):
-        discs = [d.get("type") for d in (cfg.get("network_d"), cfg.get("network_d2"))
+        discs = [d for d in (cfg.get("network_d"), cfg.get("network_d2"))
                  if isinstance(d, dict) and d.get("type")]
     # Delayed GAN start (gan_start_iter; gan_auto_start = between gan_auto_min_iter and
     # gan_start_iter, midpoint). PSNR phase losses: weight 0 in loss_phase2 = skipped.
@@ -1173,7 +1201,7 @@ def run_params_from_config(cfg: dict) -> dict:
         "losses": losses,
         "discs": discs,
         "use_checkpoint": bool(isinstance(ng, dict) and ng.get("use_checkpoint")),
-        "otf": bool(cfg.get("high_order_degradation", False)),
+        "otf": bool(cfg.get("high_order_degradation", tds.get("type") == "otf")),
         # FDAT-RD: missing key = engine default (off). Other archs ignore it.
         "unshuffle_mod": _as_bool(ng.get("unshuffle_mod", False)) if isinstance(ng, dict) else False,
     }

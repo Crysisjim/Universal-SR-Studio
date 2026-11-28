@@ -88,6 +88,9 @@ new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
 - **VRAM / speed estimate**: FDAT-RD3 with GAN (7.2 -> 3.6 GB, measured 3.6), PULSE at large
   batch / patch (2,500 it/s and 24.7 GB -> 1.9 it/s and 2.6 GB, measured 1.7 and 2.55), and
   the new architectures calibrated on measured runs.
+- **PSNR → GAN pipeline** shows the phase 2 VRAM estimate for its batch and LQ patch,
+  including the DUnet and VGG perceptual costs measured at larger patches. Phase 2
+  accepts its own batch and patch sizes and raises a config alert above GPU capacity.
 - Saving a config selects it, with the engine's `train.py`, in the Training tab.
 - Fixed OTF preview: the crop is scaled up to the panel, with a "starting the engine" status.
 - Engine-only options are greyed under the other engine (Match Colors, DISTS / TOPIQ), and
@@ -99,8 +102,11 @@ new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
 - **Training log**: the v2.6.0 one-line layout is kept with many losses (the other losses go
   on dimmed lines below), the "good luck" start line is back, engine patches are one line
   (`Engine patches active: N/N`, details in `usrs_patches.log`), PyTorch's "deterministic"
-  warnings become one note, long paths are no longer split, a Soft Stop no longer cuts an
-  iteration line, `[SUCCESS]` has its own line, and the speed / ETA columns keep a fixed width.
+  warnings become one note, wrapped INFO and resume paths are rejoined, a Soft Stop no longer
+  cuts an iteration line, and the speed / ETA columns keep a fixed width.
+- The Training log shows the startup message during an idle period and reports a user stop
+  after Stop & Save. It warns once when VRAM stays at 97%
+  or higher and training slows sharply or stalls.
 - Loss G / Loss D cards and the Metrics graph follow every run (one point per iteration);
   NeoSR validation fills Best PSNR / SSIM and the graph.
 - Last French-only texts translated (Save dialog, VGG layers, Depth/Group, MoTSR, LMDB
@@ -203,6 +209,9 @@ et export.
 - **Estimation VRAM / vitesse** : FDAT-RD3 avec GAN (7,2 -> 3,6 Go, mesuré 3,6), PULSE en
   grand batch / patch (2 500 it/s et 24,7 Go -> 1,9 it/s et 2,6 Go, mesuré 1,7 et 2,55), et
   les nouvelles archis calibrées sur des runs mesurés.
+- Le **pipeline PSNR → GAN** affiche l’estimation VRAM de la phase 2 pour son batch et son
+  patch LQ, avec les coûts de DUnet et de VGG perceptuel mesurés sur de grands patchs.
+  La phase 2 accepte son propre batch et patch et déclenche une alerte au-delà de la VRAM du GPU.
 - Enregistrer une config la sélectionne, avec le `train.py` du moteur, dans l'onglet
   Entraînement.
 - Aperçu OTF fixe : le crop est agrandi à la taille du panneau, avec le statut « démarrage
@@ -217,9 +226,12 @@ et export.
   beaucoup de pertes (les autres pertes passent sur des lignes grisées en dessous), la ligne
   de départ « good luck » est de retour, les patchs moteur tiennent sur une ligne
   (`Engine patches active: N/N`, détail dans `usrs_patches.log`), les avertissements
-  « deterministic » de PyTorch deviennent une seule note, les longs chemins ne sont plus
-  coupés, un Soft Stop ne coupe plus une ligne d'itération, `[SUCCESS]` a sa propre ligne, et
-  les colonnes vitesse / ETA gardent une largeur fixe.
+  « deterministic » de PyTorch deviennent une seule note, les chemins des messages INFO
+  et de reprise sont recollés, un Soft Stop préserve les lignes d'itération et les colonnes
+  vitesse / ETA gardent une largeur fixe.
+- Le journal affiche le message de démarrage pendant l’attente et signale l’arrêt demandé
+  après « Arrêter et sauvegarder ». Une alerte unique
+  s’affiche si la VRAM reste à 97 % ou plus et que l’entraînement ralentit fortement ou se bloque.
 - Les cartes Loss G / Loss D et le graphe Métriques suivent chaque run (un point par
   itération) ; la validation NeoSR remplit Best PSNR / SSIM et le graphe.
 - Derniers textes uniquement en français traduits (fenêtre d'enregistrement, couches VGG,
