@@ -28,6 +28,11 @@ new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
 - **MambaIR kernel** (`mamba_ssm`) rebuilt for PyTorch 2.14.
 - Trained models stay compatible: SPAN / SPAN-S / SPAN+ / SPANF3 weights give bit-identical
   output on the new engine.
+- **NeoSR GAN fixed** (upstream bugs, patched by the app): the generator's adversarial loss
+  carried no gradient, so NeoSR GAN runs trained like PSNR runs, and the discriminator ran
+  without its spectral-norm update (losses around 1e6). Gradient accumulation also counted
+  each step twice (accumulate 2 = no accumulation). Validation divided the metrics wrongly
+  and ignored `save_img`.
 
 ### 2. Updating from v2.6.0
 - At startup the app detects an engine / environment installed by v2.6.0 and offers
@@ -42,7 +47,7 @@ new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
 ### 3. New architectures
 - **UCAN** (CVPR 2026, `ucan`, `ucan_l`): convolution + window attention for lightweight SR. Official x2 / x3 / x4 weights load in Quick Upscale; runs on GTX 10xx through PyTorch's attention.
 - **LSM** (CVPR 2026 Findings, `lsm_light`, `lsm_s`, `lsm`): linear recurrent network with semantic modulation, pure PyTorch. Official weights give the reference output exactly.
-- **SPANV2** (`spanv2`, `spanv2_f48`): the NTIRE 2026 Efficient SR winner, a SPAN with a learned attention projection. Very small: it needs long training.
+- **SPANV2** (`spanv2`, `spanv2_f48`): the NTIRE 2026 Efficient SR winner, a SPAN with a learned attention projection. Very small: it needs long training. Training from scratch starts as a nearest-neighbour upscale (the challenge release only ships inference weights).
 - **DWMamba** (`dwmamba`): wavelet split, Mamba on the low frequencies, CNN on the high ones (NTIRE 2026). Uses the bundled Mamba kernel, GTX 10xx included; deterministic at inference.
 - **PULSE** (Phhofm).
 - **FDAT-RD3** (stinkybread, `fdat_rd3_small` / `medium` / `large`): the successor of FDAT-RD, built for TensorRT. Runs on GTX 10xx; the ONNX export uses the author's export preparation.
@@ -62,6 +67,7 @@ new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
 - **TensorRT / ONNX Runtime**: static shapes for pixel-unshuffle models, graph optimization
   level, CUDA graph on static shapes, TensorRT timing and engine caches, FP16 with FP16
   inputs / outputs, and a warning when an FP16 export outputs black / NaN images.
+- Fixed-shape ONNX exports pin the output size too (SPANF3 left it symbolic).
 
 ### 5. Configuration
 - **Fixed OTF** mode (Degradations tab): every enabled degradation is applied to every image with one exact value, with no randomness at all (Redux and NeoSR). The same HR always gives the same LQ; only the noise pattern varies when noise is on. No LQ folder to store.
@@ -72,10 +78,31 @@ new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
 - The degradation preview uses the config scale (it was always 4x).
 - The ParagonSR family is in the French architecture list too.
 - The "Perceptual FP16" option writes `perceptualloss` (merged upstream).
+- **EMA on / off** checkbox next to the decay; the decay tooltip explains the typical values
+  (0.99 to 0.9999) and the texture trade-off.
+- **CUDA graph training** option (System / Advanced, TraiNNer-Redux).
+- The **Seed** field is written to the TraiNNer-Redux config (the run was always random).
+- A fresh config raises **no alert**: batch 8 x accumulate 4, OTF JPEG 50-95, OmniSR.
+- **VRAM / speed estimate**: FDAT-RD3 with GAN (7.2 -> 3.6 GB, measured 3.6), PULSE at large
+  batch / patch (2,500 it/s and 24.7 GB -> 1.9 it/s and 2.6 GB, measured 1.7 and 2.55), and
+  the new architectures calibrated on measured runs.
+- Saving a config selects it, with the engine's `train.py`, in the Training tab.
+- Fixed OTF preview: the crop is scaled up to the panel, with a "starting the engine" status.
+- Engine-only options are greyed under the other engine (Match Colors, DISTS / TOPIQ), and
+  every disabled checkbox now looks disabled.
 
 ### 6. Interface
 - Logs and messages translated in the English interface (Quick Upscale, converter, dataset
   tools, `[Custom Deg]`, `[Loss Phase]`, `[CONFIG]`, engine patches…).
+- **Training log**: the v2.6.0 one-line layout is kept with many losses (the other losses go
+  on dimmed lines below), the "good luck" start line is back, engine patches are one line
+  (`Engine patches active: N/N`, details in `usrs_patches.log`), PyTorch's "deterministic"
+  warnings become one note, long paths are no longer split, a Soft Stop no longer cuts an
+  iteration line, and `[SUCCESS]` has its own line.
+- Loss G / Loss D cards and the Metrics graph follow every run (one point per iteration);
+  NeoSR validation fills Best PSNR / SSIM and the graph.
+- Last French-only texts translated (Save dialog, VGG layers, Depth/Group, MoTSR, LMDB
+  Creator). AIDA64 detection no longer crashes on some Windows locales.
 
 ---
 
@@ -106,6 +133,12 @@ et export.
 - **Kernel MambaIR** (`mamba_ssm`) recompilé pour PyTorch 2.14.
 - Les modèles entraînés restent compatibles : les poids SPAN / SPAN-S / SPAN+ / SPANF3
   donnent une sortie identique au bit près sur le nouveau moteur.
+- **GAN NeoSR corrigé** (bugs upstream, patchés par l'app) : la perte adversariale du
+  générateur n'avait aucun gradient, donc les entraînements GAN NeoSR se comportaient comme
+  des entraînements PSNR, et le discriminateur tournait sans mise à jour de sa norme
+  spectrale (pertes autour de 1e6). L'accumulation de gradient comptait aussi chaque pas
+  deux fois (accumulate 2 = pas d'accumulation). La validation divisait mal les métriques
+  et ignorait `save_img`.
 
 ### 2. Mise à jour depuis la v2.6.0
 - Au démarrage, l'app détecte un moteur / environnement installé par la v2.6.0 et propose
@@ -121,7 +154,7 @@ et export.
 ### 3. Nouvelles architectures
 - **UCAN** (CVPR 2026, `ucan`, `ucan_l`) : convolution + attention fenêtrée pour la SR légère. Les poids officiels x2 / x3 / x4 se chargent dans Quick Upscale ; tourne sur GTX 10xx via l'attention de PyTorch.
 - **LSM** (CVPR 2026 Findings, `lsm_light`, `lsm_s`, `lsm`) : réseau récurrent linéaire à modulation sémantique, en PyTorch pur. Les poids officiels donnent exactement la sortie de référence.
-- **SPANV2** (`spanv2`, `spanv2_f48`) : le vainqueur du NTIRE 2026 Efficient SR, un SPAN à projection d'attention apprise. Très petit : il demande un long entraînement.
+- **SPANV2** (`spanv2`, `spanv2_f48`) : le vainqueur du NTIRE 2026 Efficient SR, un SPAN à projection d'attention apprise. Très petit : il demande un long entraînement. L'entraînement from scratch démarre comme un upscale au plus proche voisin (la version du challenge ne fournit que des poids d'inférence).
 - **DWMamba** (`dwmamba`) : séparation en ondelettes, Mamba sur les basses fréquences, CNN sur les hautes (NTIRE 2026). Utilise le kernel Mamba embarqué, GTX 10xx comprises ; déterministe à l'inférence.
 - **PULSE** (Phhofm).
 - **FDAT-RD3** (stinkybread, `fdat_rd3_small` / `medium` / `large`) : le successeur de FDAT-RD, pensé pour TensorRT. Tourne sur GTX 10xx ; l'export ONNX utilise la préparation d'export de l'auteur.
@@ -144,6 +177,8 @@ et export.
   d'optimisation du graphe, CUDA graph en formes statiques, caches TensorRT (timing et
   moteurs), FP16 avec entrées / sorties FP16, et alerte quand un export FP16 sort des images
   noires / NaN.
+- Les exports ONNX à forme fixe fixent aussi la taille de sortie (SPANF3 la laissait
+  symbolique).
 
 ### 5. Configuration
 - Mode **OTF fixe** (onglet Dégradations) : chaque dégradation activée s'applique à chaque image avec une seule valeur exacte, sans aucun hasard (Redux et NeoSR). La même image HR donne toujours la même LQ ; seul le motif du bruit varie quand le bruit est actif. Pas de dossier LQ à stocker.
@@ -154,10 +189,36 @@ et export.
 - L'aperçu des dégradations utilise le scale de la config (il était toujours en 4x).
 - La famille ParagonSR apparaît aussi dans la liste française des archis.
 - L'option « Perceptual FP16 » écrit `perceptualloss` (fusionnée upstream).
+- Case **EMA on / off** à côté du decay ; l'infobulle du decay explique les valeurs
+  courantes (0.99 à 0.9999) et le compromis sur la texture.
+- Option **entraînement en CUDA graph** (Système / Avancé, TraiNNer-Redux).
+- Le champ **Seed** est écrit dans la config TraiNNer-Redux (le run était toujours aléatoire).
+- Une config neuve ne déclenche **aucune alerte** : batch 8 x accumulate 4, JPEG OTF 50-95,
+  OmniSR.
+- **Estimation VRAM / vitesse** : FDAT-RD3 avec GAN (7,2 -> 3,6 Go, mesuré 3,6), PULSE en
+  grand batch / patch (2 500 it/s et 24,7 Go -> 1,9 it/s et 2,6 Go, mesuré 1,7 et 2,55), et
+  les nouvelles archis calibrées sur des runs mesurés.
+- Enregistrer une config la sélectionne, avec le `train.py` du moteur, dans l'onglet
+  Entraînement.
+- Aperçu OTF fixe : le crop est agrandi à la taille du panneau, avec le statut « démarrage
+  du moteur ».
+- Les options propres à un moteur sont grisées sous l'autre (Match Colors, DISTS / TOPIQ), et
+  toute case désactivée apparaît désormais grisée.
 
 ### 6. Interface
 - Logs et messages traduits dans l'interface anglaise (Quick Upscale, convertisseur, outils
   dataset, `[Custom Deg]`, `[Loss Phase]`, `[CONFIG]`, patchs moteur…).
+- **Log d'entraînement** : la mise en page sur une ligne de la v2.6.0 est conservée avec
+  beaucoup de pertes (les autres pertes passent sur des lignes grisées en dessous), la ligne
+  de départ « good luck » est de retour, les patchs moteur tiennent sur une ligne
+  (`Engine patches active: N/N`, détail dans `usrs_patches.log`), les avertissements
+  « deterministic » de PyTorch deviennent une seule note, les longs chemins ne sont plus
+  coupés, un Soft Stop ne coupe plus une ligne d'itération, et `[SUCCESS]` a sa propre ligne.
+- Les cartes Loss G / Loss D et le graphe Métriques suivent chaque run (un point par
+  itération) ; la validation NeoSR remplit Best PSNR / SSIM et le graphe.
+- Derniers textes uniquement en français traduits (fenêtre d'enregistrement, couches VGG,
+  Depth/Group, MoTSR, Créateur LMDB). La détection d'AIDA64 ne plante plus sur certaines
+  langues de Windows.
 
 ---
 
