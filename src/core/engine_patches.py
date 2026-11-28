@@ -1224,6 +1224,31 @@ ENGINE_PATCHES: list[dict] = [
         ),
     },
     {
+        # NeoSR (upstream): optimize_parameters() counts the accumulation step, then
+        # calls closure(), which counted it again: with accumulate N the optimizers
+        # stepped every N/2 batches. closure() no longer counts.
+        "engine": "neosr",
+        "path": "neosr/models/image.py",
+        "old": (
+            "                p.requires_grad = False\n"
+            "\n"
+            "        # increment accumulation counter\n"
+            "        self.n_accumulated += 1\n"
+            "        # reset accumulation counter\n"
+            "        if self.n_accumulated >= self.accum_iters:\n"
+            "            self.n_accumulated = 0\n"
+        ),
+        "new": (
+            "                p.requires_grad = False\n"
+            "\n"
+            "        # USRS: the accumulation step is counted once, in optimize_parameters()\n"
+        ),
+        "description": (
+            "Accumulation NeoSR : le pas n'est plus compté deux fois (accumulate N = vraiment N).",
+            "NeoSR accumulation: the step is no longer counted twice (accumulate N really is N).",
+        ),
+    },
+    {
         # NeoSR Soft Stop: its train loop only saves on KeyboardInterrupt (Ctrl+C). The app
         # stops a run with the USS_STOP_FILE sentinel + CTRL_BREAK, which NeoSR handled
         # neither: after 120 s the app killed it WITHOUT saving. Poll the sentinel once per
