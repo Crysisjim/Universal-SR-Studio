@@ -45,7 +45,8 @@ The biggest update so far — full details in the **[v2.6.0 patch notes](CHANGEL
 | ![Settings](docs/screenshots/settings_engines.png) **Settings** — one-click engine installer (both engines on a fresh install) | ![Post Processing](docs/screenshots/post_processing.png) **Post Processing** — Temporal Fix, Undistort, anti-aliasing, deband, line tools |
 | ![Assistant](docs/screenshots/assistant.png) **Assistant** — guided config wizard with GPU detection | ![LQ Generator](docs/screenshots/lq_generator.webp) **LQ Generator** — build LQ datasets from HQ images or video, before / after preview |
 | ![Losses](docs/screenshots/losses.webp) **Losses & system** — every loss with its criterion, anime / photo badges, Redux-only losses | ![Datasets](docs/screenshots/datasets.webp) **Datasets** — OTF / paired modes, batch augmentations (MixUp, CutMix, CutBlur…), resume / pretrain |
-| ![Validation](docs/screenshots/validation_preview.webp) **Validation viewer** — LQ vs SR side by side, synced zoom & pan | |
+| ![Validation](docs/screenshots/validation_preview.webp) **Validation viewer** — LQ vs SR side by side, synced zoom & pan | ![Metrics](docs/screenshots/metrics.webp) **Training metrics** — loss G / D, PSNR / SSIM, texture / edges / grain / HF detail / HF sharpness at each validation |
+| ![Architecture](docs/screenshots/architecture.webp) **Architecture** — recommended architectures, capability bars, live VRAM / speed estimate | |
 
 ### What's new in v2.5.7
 
@@ -357,7 +358,8 @@ La plus grosse mise à jour à ce jour — tout le détail dans la **[patch note
 | ![Paramètres](docs/screenshots/settings_engines.png) **Paramètres** — installation des moteurs en un clic (les deux moteurs sur une installation neuve) | ![Post Processing](docs/screenshots/post_processing.png) **Post Processing** — Temporal Fix, Undistort, anti-crénelage, deband, outils de lignes |
 | ![Assistant](docs/screenshots/assistant.png) **Assistant** — assistant de configuration guidé avec détection du GPU | ![Générateur LQ](docs/screenshots/lq_generator.webp) **Générateur LQ** — crée des datasets LQ depuis des images HQ ou une vidéo, aperçu avant / après |
 | ![Losses](docs/screenshots/losses.webp) **Losses & système** — toutes les losses avec leur critère, badges anime / photo, losses réservées à Redux | ![Datasets](docs/screenshots/datasets.webp) **Datasets** — modes OTF / appairé, augmentations (MixUp, CutMix, CutBlur…), reprise / pretrain |
-| ![Validation](docs/screenshots/validation_preview.webp) **Visionneuse de validation** — LQ et SR côte à côte, zoom et déplacement synchronisés | |
+| ![Validation](docs/screenshots/validation_preview.webp) **Visionneuse de validation** — LQ et SR côte à côte, zoom et déplacement synchronisés | ![Métriques](docs/screenshots/metrics.webp) **Métriques d'entraînement** — loss G / D, PSNR / SSIM, texture / contours / grain / détail HF / netteté HF à chaque validation |
+| ![Architecture](docs/screenshots/architecture.webp) **Architecture** — architectures recommandées, barres de capacités, estimation VRAM / vitesse en direct | |
 
 ### Nouveautés v2.5.7
 
