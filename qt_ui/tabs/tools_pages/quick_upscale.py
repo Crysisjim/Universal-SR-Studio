@@ -1774,7 +1774,10 @@ class QuickUpscalePage(QWidget):
 
         # ── output options row (centered) ──
         root.addSpacing(8)
-        opt = QHBoxLayout(); opt.setSpacing(14); root.addLayout(opt); opt.addStretch(1)
+        # Flow layouts (wrap when narrow): as single QHBoxLayout rows these three option
+        # rows made the whole window at least ~2150 px wide (off a 1920 px screen).
+        from qt_ui.flow_layout import FlowLayout
+        opt = FlowLayout(spacing=14); root.addLayout(opt)
         self.same_folder = QCheckBox(tr("Même dossier que la source", "Same folder as source")); self.same_folder.setChecked(_b(settings, "ups_same_folder", False))
         self.same_folder.setToolTip(tr("Écrit le résultat à côté de l'image source (ignore le dossier de sortie).",
                                        "Writes the result next to the source image (ignores the output folder)."))
@@ -1817,7 +1820,7 @@ class QuickUpscalePage(QWidget):
 
         # ── scale / tile / amp / colorfix / tf / ud (centered) ──
         root.addSpacing(8)
-        o2 = QHBoxLayout(); o2.setSpacing(10); root.addLayout(o2); o2.addStretch(1)
+        o2 = FlowLayout(spacing=10); root.addLayout(o2)
         o2.addWidget(QLabel(tr("Scale :", "Scale:")))
         self.scale = QComboBox(); self.scale.addItems(["Auto", "1", "2", "3", "4", "8"]); self.scale.setFixedWidth(70)
         self.scale.setCurrentText(settings.get("ups_scale", "Auto")); o2.addWidget(self.scale)
@@ -1885,7 +1888,7 @@ class QuickUpscalePage(QWidget):
 
         # ── persistent + skip frames (centered) ──
         root.addSpacing(8)
-        o3 = QHBoxLayout(); o3.setSpacing(12); root.addLayout(o3); o3.addStretch(1)
+        o3 = FlowLayout(spacing=12); root.addLayout(o3)
         self.persistent = QCheckBox(tr("Subprocess persistant", "Persistent subprocess")); self.persistent.setChecked(_b(settings, "ups_persistent", False))
         o3.addWidget(self.persistent); o3.addWidget(self._vsep())
         self.dandere = QCheckBox(tr("Ignorer les frames", "Skip frames")); self.dandere.setChecked(_b(settings, "ups_dandere", False))

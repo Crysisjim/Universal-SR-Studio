@@ -53,8 +53,11 @@ class MainWindow(QMainWindow):
                 _restored = bool(self.restoreGeometry(QByteArray.fromBase64(_geo.encode("ascii"))))
             except Exception:
                 _restored = False
-        if not _restored or not self._on_a_screen():
-            self._center_default()
+        # Centre on the first show, once the pages are built: their minimum width can
+        # exceed 1600, and a window centred here then grew to the right.
+        self._center_pending = not _restored or not self._on_a_screen()
+        if self._center_pending:
+            self.resize(1600, 900)
 
         # Custom top nav bar (centred, pill style) + stacked pages. Guarantees the
         # main tabs are horizontally centred in the window (QTabWidget alignment is
@@ -237,20 +240,28 @@ class MainWindow(QMainWindow):
             ph.layout().addWidget(QLabel(tr(f"(indisponible : {e})", f"(unavailable: {e})")))
             return ph
 
+    def showEvent(self, event):
+        super().showEvent(event)
+        if getattr(self, "_center_pending", False):
+            self._center_pending = False
+            from PySide6.QtCore import QTimer
+            QTimer.singleShot(0, self._center_default)  # after the native frame exists
+
     def _center_default(self):
         """First launch (no saved geometry) or a saved position off every screen:
-        1600x900 at most 90 % of the screen, centred. Before, only resize() ran and
-        Windows cascaded the window off-centre (partly off a 1920 px screen)."""
+        1600x900 at most 90 % of the screen, centred on its real (frame) size. Before,
+        only resize() ran and Windows cascaded the window off-centre."""
         from PySide6.QtGui import QGuiApplication
-        screen = QGuiApplication.primaryScreen()
+        screen = self.screen() or QGuiApplication.primaryScreen()
         if screen is None:
-            self.resize(1600, 900)
             return
         avail = screen.availableGeometry()
-        w = min(1600, int(avail.width() * 0.9))
-        h = min(900, int(avail.height() * 0.9))
-        self.resize(w, h)
-        self.move(avail.x() + (avail.width() - w) // 2, avail.y() + (avail.height() - h) // 2)
+        self.resize(min(1600, int(avail.width() * 0.9)), min(900, int(avail.height() * 0.9)))
+        # The pages' minimum size may keep the window wider: centre what it really is.
+        frame = self.frameGeometry()
+        x = avail.x() + max(0, (avail.width() - frame.width()) // 2)
+        y = avail.y() + max(0, (avail.height() - frame.height()) // 2)
+        self.move(x, y)
 
     def _on_a_screen(self) -> bool:
         """True when the restored window's title bar area is on a connected screen."""
