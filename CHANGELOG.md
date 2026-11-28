@@ -105,6 +105,7 @@ new runtime (PyTorch 2.14, Triton), and adds dataset, recipe and export tools.
   NeoSR validation fills Best PSNR / SSIM and the graph.
 - Last French-only texts translated (Save dialog, VGG layers, Depth/Group, MoTSR, LMDB
   Creator). AIDA64 detection no longer crashes on some Windows locales.
+- The window opens centred on first launch (and when its saved position is on no screen).
 
 ---
 
@@ -224,6 +225,8 @@ et export.
 - Derniers textes uniquement en français traduits (fenêtre d'enregistrement, couches VGG,
   Depth/Group, MoTSR, Créateur LMDB). La détection d'AIDA64 ne plante plus sur certaines
   langues de Windows.
+- La fenêtre s'ouvre centrée au premier lancement (et quand sa position enregistrée n'est
+  sur aucun écran).
 
 ---
 
